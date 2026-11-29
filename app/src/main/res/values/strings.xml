@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SnipExam QR Generator</string>
+    <string name="app_tagline">Teacher QR Management</string>
+    <string name="app_slogan">Simple • Fast • Secure</string>
+    <string name="app_subtitle">Buat, kelola logo, dan verifikasi QR Code ujian SnipExam dengan cepat langsung dari HP.</string>
+    <string name="menu_create_qr">Buat QR Ujian</string>
+    <string name="menu_create_qr_desc">Masukkan link Google Forms / Microsoft Forms dan kode keluar ujian</string>
+    <string name="menu_scan_qr">Scan QR &amp; Lihat Kode Keluar</string>
+    <string name="menu_scan_qr_desc">Pindai QR SnipExam untuk melihat kode keluar dengan aman</string>
+    <string name="menu_manage_logo">Kelola Logo</string>
+    <string name="menu_manage_logo_desc">Simpan dan gunakan kembali logo sekolah di tengah QR</string>
+    <string name="menu_history">Riwayat QR yang Dibuat</string>
+    <string name="menu_history_desc">Catatan pembuatan dan lokasi file QR tersimpan</string>
+</resources>

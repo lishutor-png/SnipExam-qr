@@ -1,0 +1,6 @@
+{
+  "name": "SnipExam QR Generator",
+  "description": "Aplikasi pendamping guru untuk membuat QR Code ujian SnipExam, menyimpan logo, memindai QR, dan melihat kode keluar ujian secara lokal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
