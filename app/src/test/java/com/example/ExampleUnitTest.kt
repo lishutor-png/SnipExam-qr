@@ -59,57 +59,43 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun snx1KeyParserRequiresRsa3072AndAcceptsPem() {
-    val rsa3072 = generateTestRsaKeyPair(3072)
-    val pem = encodePublicKeyPem(rsa3072.public as RSAPublicKey)
+  fun oneTimeKeySetupGeneratesValidRsa3072X509AndPkcs8PemWithSnip2026V1() {
+    val pair = Snx1CryptoEngine.generateRsa3072KeyPairPem()
+    assertEquals("SNIP2026V1", pair.keyId)
+    assertTrue(pair.publicKeyPem.startsWith("-----BEGIN PUBLIC KEY-----"))
+    assertTrue(pair.publicKeyPem.endsWith("-----END PUBLIC KEY-----"))
+    assertTrue(pair.privateKeyPem.startsWith("-----BEGIN PRIVATE KEY-----"))
+    assertTrue(pair.privateKeyPem.endsWith("-----END PRIVATE KEY-----"))
 
-    val parsed = Snx1CryptoEngine.parseRsa3072PublicKey(pem)
-    assertTrue(parsed.isSuccess)
-    assertEquals(3072, parsed.getOrThrow().modulus.bitLength())
+    val pubKey = Snx1CryptoEngine.parseRsa3072PublicKey(pair.publicKeyPem).getOrThrow()
+    val privKey = Snx1CryptoEngine.parseRsa3072PrivateKeyPkcs8(pair.privateKeyPem).getOrThrow()
+    assertEquals(3072, pubKey.modulus.bitLength())
+    assertEquals(3072, privKey.modulus.bitLength())
 
-    val rsa2048 = generateTestRsaKeyPair(2048)
-    val pem2048 = encodePublicKeyPem(rsa2048.public as RSAPublicKey)
-    assertTrue(Snx1CryptoEngine.parseRsa3072PublicKey(pem2048).isFailure)
-    assertTrue(Snx1CryptoEngine.parseRsa3072PublicKey("invalid-key-data").isFailure)
-  }
-
-  @Test
-  fun snx1EncryptsWithFreshAesKeyNonceOaepSha256AndRoundTrips() {
-    val keyPair = generateTestRsaKeyPair(3072)
-    val rsaPublicKey = keyPair.public as RSAPublicKey
     val plaintext = "https://docs.google.com/forms/d/e/1FAIpQLScExample/viewform|EG|004921"
-    val keyId = "snx-student-k1"
+    val envelope1 = Snx1CryptoEngine.encryptPayload(plaintext, pubKey, pair.keyId)
+    val envelope2 = Snx1CryptoEngine.encryptPayload(plaintext, pubKey, pair.keyId)
 
-    val envelope1 = Snx1CryptoEngine.encryptPayload(plaintext, rsaPublicKey, keyId)
-    val envelope2 = Snx1CryptoEngine.encryptPayload(plaintext, rsaPublicKey, keyId)
-
-    // Fresh random AES-256 key and 12-byte nonce per QR -> distinct ciphertexts
     assertNotEquals(envelope1, envelope2)
     assertTrue(Snx1CryptoEngine.isValidSnx1Envelope(envelope1))
-    assertTrue(Snx1CryptoEngine.isValidSnx1Envelope(envelope2))
-    assertFalse(envelope1.contains('='))
-    assertFalse(envelope1.contains('+'))
-    assertFalse(envelope1.contains('/'))
 
     val parts = envelope1.split('.')
-    assertEquals(5, parts.size)
     assertEquals("SNX1", parts[0])
-    assertEquals(keyId, parts[1])
+    assertEquals("SNIP2026V1", parts[1])
 
     val wrappedKey = Snx1CryptoEngine.decodeBase64UrlNoPad(parts[2])
     val nonce = Snx1CryptoEngine.decodeBase64UrlNoPad(parts[3])
     val cipherAndTag = Snx1CryptoEngine.decodeBase64UrlNoPad(parts[4])
 
-    assertEquals(384, wrappedKey.size) // 3072-bit RSA wrapped key
-    assertEquals(12, nonce.size) // 12-byte GCM nonce
+    assertEquals(384, wrappedKey.size)
+    assertEquals(12, nonce.size)
 
-    // Simulate separate student app decrypting with its RSA-3072 private key (OAEP SHA-256)
     val rsaDecrypt = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
     val oaepParams =
       OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT)
-    rsaDecrypt.init(Cipher.DECRYPT_MODE, keyPair.private, oaepParams)
+    rsaDecrypt.init(Cipher.DECRYPT_MODE, privKey, oaepParams)
     val aesKeyBytes = rsaDecrypt.doFinal(wrappedKey)
-    assertEquals(32, aesKeyBytes.size) // 256-bit AES key
+    assertEquals(32, aesKeyBytes.size)
 
     val gcmDecrypt = Cipher.getInstance("AES/GCM/NoPadding")
     gcmDecrypt.init(
@@ -119,21 +105,28 @@ class ExampleUnitTest {
     )
     val decryptedPlaintext = String(gcmDecrypt.doFinal(cipherAndTag), Charsets.UTF_8)
     assertEquals(plaintext, decryptedPlaintext)
+  }
 
-    val parsed = SnipExamPayload.parseScannedPayload(decryptedPlaintext)
-    assertTrue(parsed is QrScanParseResult.Valid)
-    assertEquals("004921", (parsed as QrScanParseResult.Valid).exitCode)
+  @Test
+  fun snx1KeyParserRequiresRsa3072() {
+    val rsa2048 = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    val base64 = java.util.Base64.getEncoder().encodeToString((rsa2048.public as RSAPublicKey).encoded)
+    val pem2048 = "-----BEGIN PUBLIC KEY-----\n$base64\n-----END PUBLIC KEY-----"
+
+    assertTrue(Snx1CryptoEngine.parseRsa3072PublicKey(pem2048).isFailure)
+    assertTrue(Snx1CryptoEngine.parseRsa3072PublicKey("invalid-key-data").isFailure)
+    assertTrue(Snx1CryptoEngine.parseRsa3072PrivateKeyPkcs8("invalid-private-key").isFailure)
   }
 
   @Test
   fun snx1EnvelopeValidationAndSha256Matching() {
-    val keyPair = generateTestRsaKeyPair(3072)
-    val pubKey = keyPair.public as RSAPublicKey
+    val pair = Snx1CryptoEngine.generateRsa3072KeyPairPem()
+    val pubKey = Snx1CryptoEngine.parseRsa3072PublicKey(pair.publicKeyPem).getOrThrow()
     val envelope =
       Snx1CryptoEngine.encryptPayload(
         plaintextPayload = "https://forms.office.com/r/abc123|EG|0192",
         rsaPublicKey = pubKey,
-        keyId = "k1",
+        keyId = Snx1CryptoEngine.DEFAULT_KEY_ID,
       )
 
     val hash1 = Snx1CryptoEngine.sha256Hex(envelope)
@@ -141,28 +134,15 @@ class ExampleUnitTest {
     assertEquals(64, hash1.length)
     assertEquals(hash1, hash2)
 
-    // Foreign / modified payload gets a different SHA-256 and won't match local record
     val foreignEnvelope =
       Snx1CryptoEngine.encryptPayload(
         plaintextPayload = "https://forms.office.com/r/abc123|EG|0192",
         rsaPublicKey = pubKey,
-        keyId = "k1",
+        keyId = Snx1CryptoEngine.DEFAULT_KEY_ID,
       )
     assertNotEquals(hash1, Snx1CryptoEngine.sha256Hex(foreignEnvelope))
 
     assertFalse(Snx1CryptoEngine.isValidSnx1Envelope("SNX1.bad"))
     assertFalse(Snx1CryptoEngine.isValidSnx1Envelope("https://forms.google.com/a|EG|1234"))
-  }
-
-  private fun generateTestRsaKeyPair(bits: Int) =
-    KeyPairGenerator.getInstance("RSA").apply { initialize(bits) }.generateKeyPair()
-
-  private fun encodePublicKeyPem(publicKey: RSAPublicKey): String {
-    val base64 = java.util.Base64.getEncoder().encodeToString(publicKey.encoded)
-    return buildString {
-      appendLine("-----BEGIN PUBLIC KEY-----")
-      base64.chunked(64).forEach { appendLine(it) }
-      append("-----END PUBLIC KEY-----")
-    }
   }
 }

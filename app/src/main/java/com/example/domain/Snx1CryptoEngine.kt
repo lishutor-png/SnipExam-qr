@@ -1,16 +1,25 @@
 package com.example.domain
 
 import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.MGF1ParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
+
+data class GeneratedRsaKeyPairPem(
+  val keyId: String,
+  val publicKeyPem: String,
+  val privateKeyPem: String,
+)
 
 /**
  * SNX1 encrypted QR payload engine:
@@ -19,23 +28,42 @@ import javax.crypto.spec.PSource
  * - Base64 URL-safe without padding
  * - Compact envelope: SNX1.<keyId>.<wrappedAesKeyB64u>.<nonceB64u>.<ciphertextWithTagB64u>
  *
- * NOTE: The QR Generator holds ONLY the student app's RSA-3072 public key; no private key is ever
- * stored in this app.
+ * NOTE: The QR Generator stores ONLY the RSA-3072 public key; no private key is ever persisted
+ * in this app.
  */
 object Snx1CryptoEngine {
 
   const val VERSION_PREFIX = "SNX1"
+  const val DEFAULT_KEY_ID = "SNIP2026V1"
   const val AES_KEY_BITS = 256
   const val GCM_NONCE_BYTES = 12
   const val GCM_TAG_BITS = 128
   const val GCM_TAG_BYTES = 16
   const val RSA_REQUIRED_BITS = 3072
 
-  // Optional compile-time student-app key slot (leave empty until configured with real key).
-  const val BUNDLED_STUDENT_KEY_ID = ""
-  const val BUNDLED_STUDENT_PUBLIC_KEY_PEM = ""
-
   private val secureRandom = SecureRandom()
+
+  fun generateRsa3072KeyPairPem(keyId: String = DEFAULT_KEY_ID): GeneratedRsaKeyPairPem {
+    val cleanKeyId = validateKeyId(keyId)
+    val generator = KeyPairGenerator.getInstance("RSA")
+    generator.initialize(RSA_REQUIRED_BITS, secureRandom)
+    val keyPair = generator.generateKeyPair()
+
+    val rsaPublic =
+      keyPair.public as? RSAPublicKey
+        ?: throw IllegalStateException("Gagal menghasilkan RSA Public Key yang valid.")
+    require(rsaPublic.modulus.bitLength() == RSA_REQUIRED_BITS) {
+      "Kunci RSA yang dihasilkan bukan $RSA_REQUIRED_BITS bit."
+    }
+
+    val publicPem = formatPem("PUBLIC KEY", rsaPublic.encoded)
+    val privatePem = formatPem("PRIVATE KEY", keyPair.private.encoded)
+    return GeneratedRsaKeyPairPem(
+      keyId = cleanKeyId,
+      publicKeyPem = publicPem,
+      privateKeyPem = privatePem,
+    )
+  }
 
   fun parseRsa3072PublicKey(pemOrBase64: String): Result<RSAPublicKey> = runCatching {
     val sanitized =
@@ -59,6 +87,44 @@ object Snx1CryptoEngine {
     }
 
     publicKey
+  }
+
+  fun parseRsa3072PrivateKeyPkcs8(pemOrBase64: String): Result<RSAPrivateKey> = runCatching {
+    val sanitized =
+      pemOrBase64
+        .replace("-----BEGIN PRIVATE KEY-----", "")
+        .replace("-----END PRIVATE KEY-----", "")
+        .replace("\\s+".toRegex(), "")
+        .trim()
+
+    require(sanitized.isNotEmpty()) { "Private key tidak boleh kosong." }
+
+    val derBytes = decodeBase64Flexible(sanitized)
+    val keySpec = PKCS8EncodedKeySpec(derBytes)
+    val privateKey =
+      KeyFactory.getInstance("RSA").generatePrivate(keySpec) as? RSAPrivateKey
+        ?: throw IllegalArgumentException("Kunci bukan format RSA Private Key PKCS#8 yang valid.")
+
+    val bitLength = privateKey.modulus.bitLength()
+    require(bitLength == RSA_REQUIRED_BITS) {
+      "Panjang private key RSA harus $RSA_REQUIRED_BITS bit (terdeteksi $bitLength bit)."
+    }
+
+    privateKey
+  }
+
+  private fun formatPem(typeLabel: String, derBytes: ByteArray): String {
+    val base64 = encodeBase64Standard(derBytes)
+    return buildString {
+      appendLine("-----BEGIN $typeLabel-----")
+      var idx = 0
+      while (idx < base64.length) {
+        val end = minOf(idx + 64, base64.length)
+        appendLine(base64.substring(idx, end))
+        idx = end
+      }
+      append("-----END $typeLabel-----")
+    }
   }
 
   fun validateKeyId(keyId: String): String {
@@ -141,6 +207,26 @@ object Snx1CryptoEngine {
   // RFC 4648 URL-safe Base64 without padding (works identically on Android API 24+ & JVM tests).
   private const val B64URL_ALPHABET =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+  private const val B64STD_ALPHABET =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+  private fun encodeBase64Standard(data: ByteArray): String {
+    val out = StringBuilder(((data.size + 2) / 3) * 4)
+    var i = 0
+    while (i < data.size) {
+      val b0 = data[i++].toInt() and 0xFF
+      val hasB1 = i < data.size
+      val b1 = if (hasB1) data[i++].toInt() and 0xFF else 0
+      val hasB2 = i < data.size
+      val b2 = if (hasB2) data[i++].toInt() and 0xFF else 0
+
+      out.append(B64STD_ALPHABET[b0 ushr 2])
+      out.append(B64STD_ALPHABET[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+      out.append(if (hasB1) B64STD_ALPHABET[((b1 and 0x0F) shl 2) or (b2 ushr 6)] else '=')
+      out.append(if (hasB2) B64STD_ALPHABET[b2 and 0x3F] else '=')
+    }
+    return out.toString()
+  }
 
   fun encodeBase64UrlNoPad(data: ByteArray): String {
     val out = StringBuilder((data.size * 4 + 2) / 3)

@@ -58,10 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +78,7 @@ import com.example.domain.ExitCodeValidationResult
 import com.example.domain.MIN_EXIT_CODE_LENGTH
 import com.example.domain.UrlValidationResult
 import com.example.ui.components.SnipExamTopBar
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnGoldContainer
 import com.example.ui.theme.PureWhite
@@ -106,9 +104,9 @@ fun CreateQrScreen(
   onMinExitCodeLengthChanged: (Int) -> Unit,
   onToggleUseLogo: (Boolean) -> Unit,
   onFormatModeChanged: (QrFormatMode) -> Unit,
-  onOpenSnx1KeyDialog: () -> Unit,
-  onDismissSnx1KeyDialog: () -> Unit,
-  onSaveSnx1Key: (keyId: String, pem: String) -> Unit,
+  onRequestResetSnx1Key: () -> Unit,
+  onDismissResetSnx1Dialog: () -> Unit,
+  onConfirmResetSnx1Key: () -> Unit,
   onOpenManageLogo: () -> Unit,
   onGenerateClick: () -> Unit,
 ) {
@@ -124,12 +122,26 @@ fun CreateQrScreen(
   val showCodeError =
     state.exitCodeTouched && exitCodeValidation is ExitCodeValidationResult.Invalid
 
-  if (state.showSnx1KeyDialog) {
-    Snx1PublicKeyDialog(
-      initialKeyId = state.snx1KeyId,
-      errorMessage = state.snx1KeyError,
-      onDismiss = onDismissSnx1KeyDialog,
-      onSave = onSaveSnx1Key,
+  if (state.showResetConfirmDialog) {
+    AlertDialog(
+      onDismissRequest = onDismissResetSnx1Dialog,
+      title = { Text("Reset Kunci SNX1?") },
+      text = {
+        Text(
+          "Membuat pasangan kunci RSA-3072 baru akan membuat QR SNX1 lama tidak dapat didekripsi oleh pasangan kunci baru. Setelah reset, Anda perlu mengekspor file Private Key baru ke proyek SnipExam siswa."
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = onConfirmResetSnx1Key,
+          modifier = Modifier.testTag("confirm_reset_key_from_create"),
+        ) {
+          Text("Reset Kunci", color = ErrorRed, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = onDismissResetSnx1Dialog) { Text("Batal") }
+      },
     )
   }
 
@@ -160,7 +172,7 @@ fun CreateQrScreen(
             if (!state.canGenerate && !state.isGenerating) {
               val hint =
                 if (state.qrFormatMode == QrFormatMode.SNX1_ENCRYPTED && !state.snx1PublicKeyValid) {
-                  "Atur Public Key RSA-3072 SnipExam Siswa terlebih dahulu untuk mode SNX1."
+                  "Kunci SNX1 belum siap. Gunakan menu Reset/Pengaturan Kunci."
                 } else {
                   "Isi link HTTPS dan kode keluar minimal ${state.minExitCodeLength} digit."
                 }
@@ -289,16 +301,16 @@ fun CreateQrScreen(
                         modifier = Modifier.size(18.dp),
                       )
                       Text(
-                        text = "RSA-3072 Aktif • Key ID: ${state.snx1KeyId}",
+                        text = "RSA-3072 Aktif Otomatis • Key ID: ${state.snx1KeyId}",
                         style = MaterialTheme.typography.labelLarge,
                         color = SuccessGreen,
                       )
                     }
                     TextButton(
-                      onClick = onOpenSnx1KeyDialog,
-                      modifier = Modifier.testTag("edit_snx1_key_button"),
+                      onClick = onRequestResetSnx1Key,
+                      modifier = Modifier.testTag("reset_snx1_key_button"),
                     ) {
-                      Text("Ubah")
+                      Text("Reset")
                     }
                   }
                 }
@@ -324,27 +336,21 @@ fun CreateQrScreen(
                         modifier = Modifier.size(18.dp),
                       )
                       Text(
-                        text = "Public Key RSA-3072 SnipExam Siswa belum diatur",
+                        text = "Kunci SNX1 belum tersedia",
                         style = MaterialTheme.typography.labelLarge,
                         color = OnGoldContainer,
                         fontWeight = FontWeight.Bold,
                       )
                     }
-                    Text(
-                      text =
-                        "Tempel Public Key RSA-3072 dan Key ID milik aplikasi SnipExam siswa agar QR terenkripsi SNX1 dapat dibaca oleh perangkat siswa.",
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = OnGoldContainer,
-                    )
                     Button(
-                      onClick = onOpenSnx1KeyDialog,
+                      onClick = onRequestResetSnx1Key,
                       colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
                       shape = RoundedCornerShape(10.dp),
-                      modifier = Modifier.testTag("configure_snx1_key_button"),
+                      modifier = Modifier.testTag("open_setup_snx1_key_button"),
                     ) {
                       Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                       Spacer(modifier = Modifier.width(6.dp))
-                      Text("Atur Public Key SNX1")
+                      Text("Siapkan Kunci SNX1")
                     }
                   }
                 }
@@ -701,64 +707,4 @@ fun CreateQrScreen(
       }
     }
   }
-}
-
-@Composable
-private fun Snx1PublicKeyDialog(
-  initialKeyId: String,
-  errorMessage: String?,
-  onDismiss: () -> Unit,
-  onSave: (keyId: String, pem: String) -> Unit,
-) {
-  var keyId by remember(initialKeyId) { mutableStateOf(initialKeyId) }
-  var pemText by remember { mutableStateOf("") }
-
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Konfigurasi Public Key SNX1") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-          text =
-            "Masukkan Key ID dan Public Key RSA-3072 (PEM) yang sama dengan aplikasi SnipExam siswa. Private key tidak pernah disimpan di aplikasi ini.",
-          style = MaterialTheme.typography.bodyMedium,
-        )
-        OutlinedTextField(
-          value = keyId,
-          onValueChange = { keyId = it },
-          label = { Text("Key ID (contoh: snx-2026-k1)") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("snx1_key_id_input"),
-        )
-        OutlinedTextField(
-          value = pemText,
-          onValueChange = { pemText = it },
-          label = { Text("RSA-3072 Public Key (PEM / Base64)") },
-          placeholder = { Text("-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----") },
-          minLines = 4,
-          maxLines = 6,
-          modifier = Modifier.fillMaxWidth().testTag("snx1_pem_input"),
-        )
-        if (!errorMessage.isNullOrBlank()) {
-          Text(
-            text = errorMessage,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-          )
-        }
-      }
-    },
-    confirmButton = {
-      Button(
-        onClick = { onSave(keyId, pemText) },
-        colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-        modifier = Modifier.testTag("save_snx1_key_button"),
-      ) {
-        Text("Simpan Kunci")
-      }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Batal") }
-    },
-  )
 }

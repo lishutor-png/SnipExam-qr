@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.QrHistoryEntity
 import com.example.data.local.SnxScanRecord
+import com.example.data.repository.KeyExportRepository
 import com.example.data.repository.LogoStorageRepository
 import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.QrExportRepository
@@ -40,6 +41,25 @@ enum class QrFormatMode {
   STANDARD_EG,
 }
 
+data class Snx1SetupUiState(
+  val isLoaded: Boolean = false,
+  val isSetupCompleted: Boolean = false,
+  val hasPublicKey: Boolean = false,
+  val isMissingKeyRecovery: Boolean = false,
+  val keyId: String = Snx1CryptoEngine.DEFAULT_KEY_ID,
+  val isGeneratingKeys: Boolean = false,
+  val isExportingKey: Boolean = false,
+  val pendingPrivateKeyPem: String? = null,
+  val hasExportedPrivateKey: Boolean = false,
+  val exportedFileLocation: String? = null,
+  val setupError: String? = null,
+  val showResetConfirmDialog: Boolean = false,
+  val snackbarMessage: String? = null,
+) {
+  val requiresSetupFlow: Boolean
+    get() = isLoaded && (!isSetupCompleted || !hasPublicKey || pendingPrivateKeyPem != null)
+}
+
 data class CreateQrUiState(
   val urlInput: String = "",
   val exitCodeInput: String = "",
@@ -47,10 +67,10 @@ data class CreateQrUiState(
   val minExitCodeLength: Int = MIN_EXIT_CODE_LENGTH,
   val useLogoWhenAvailable: Boolean = true,
   val qrFormatMode: QrFormatMode = QrFormatMode.SNX1_ENCRYPTED,
-  val snx1KeyId: String = "",
+  val snx1KeyId: String = Snx1CryptoEngine.DEFAULT_KEY_ID,
   val snx1PublicKeyValid: Boolean = false,
   val snx1KeyError: String? = null,
-  val showSnx1KeyDialog: Boolean = false,
+  val showResetConfirmDialog: Boolean = false,
   val urlTouched: Boolean = false,
   val exitCodeTouched: Boolean = false,
   val isGenerating: Boolean = false,
@@ -122,6 +142,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
   private val preferencesRepository = PreferencesRepository(application)
   private val logoRepository = LogoStorageRepository(application)
   private val exportRepository = QrExportRepository(application, preferencesRepository)
+  private val keyExportRepository = KeyExportRepository(application)
   private val historyRepository = QrHistoryRepository(AppDatabase.getInstance(application))
 
   val savedLogoInfo: StateFlow<SavedLogoInfo?> = logoRepository.logoInfo
@@ -132,6 +153,9 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
       started = SharingStarted.WhileSubscribed(5000),
       initialValue = 0,
     )
+
+  private val _snx1SetupState = MutableStateFlow(Snx1SetupUiState())
+  val snx1SetupState: StateFlow<Snx1SetupUiState> = _snx1SetupState.asStateFlow()
 
   private val _createState = MutableStateFlow(CreateQrUiState())
   val createState: StateFlow<CreateQrUiState> = _createState.asStateFlow()
@@ -154,6 +178,9 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
   private var activeFileName: String? = null
   private var activeSnx1PublicKey: RSAPublicKey? = null
 
+  val canDirectSavePrivateKeyToDownloads: Boolean
+    get() = keyExportRepository.canDirectSaveToDownloadsWithoutPermission()
+
   init {
     viewModelScope.launch {
       logoRepository.refreshLogoState()
@@ -169,7 +196,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
 
     viewModelScope.launch {
       preferencesRepository.snx1KeyConfig.collect { cfg ->
-        if (cfg.isConfigured) {
+        if (cfg.publicKeyPem.isNotBlank()) {
           val keyRes = Snx1CryptoEngine.parseRsa3072PublicKey(cfg.publicKeyPem)
           keyRes
             .onSuccess { pubKey ->
@@ -181,8 +208,19 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
                   snx1KeyError = null,
                 )
               }
+              _snx1SetupState.update {
+                it.copy(
+                  isLoaded = true,
+                  isSetupCompleted = cfg.isSetupCompleted,
+                  hasPublicKey = true,
+                  isMissingKeyRecovery = false,
+                  keyId = cfg.keyId,
+                  setupError = null,
+                )
+              }
             }
             .onFailure { err ->
+              // Do NOT regenerate silently; enter missing/invalid key recovery with warning.
               activeSnx1PublicKey = null
               _createState.update {
                 it.copy(
@@ -191,11 +229,34 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
                   snx1KeyError = err.localizedMessage,
                 )
               }
+              _snx1SetupState.update {
+                it.copy(
+                  isLoaded = true,
+                  isSetupCompleted = cfg.isSetupCompleted,
+                  hasPublicKey = false,
+                  isMissingKeyRecovery = cfg.isSetupCompleted,
+                  keyId = cfg.keyId,
+                  setupError = err.localizedMessage,
+                )
+              }
             }
         } else {
           activeSnx1PublicKey = null
           _createState.update {
-            it.copy(snx1KeyId = "", snx1PublicKeyValid = false, snx1KeyError = null)
+            it.copy(
+              snx1KeyId = cfg.keyId,
+              snx1PublicKeyValid = false,
+              snx1KeyError = null,
+            )
+          }
+          _snx1SetupState.update {
+            it.copy(
+              isLoaded = true,
+              isSetupCompleted = cfg.isSetupCompleted,
+              hasPublicKey = false,
+              isMissingKeyRecovery = cfg.isSetupCompleted,
+              keyId = cfg.keyId,
+            )
           }
         }
       }
@@ -253,44 +314,174 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
     _createState.update { it.copy(qrFormatMode = mode) }
   }
 
-  fun openSnx1KeyDialog() {
-    _createState.update { it.copy(showSnx1KeyDialog = true, snx1KeyError = null) }
-  }
+  fun generateOneTimeSnx1KeyPair() {
+    val current = _snx1SetupState.value
+    if (current.isGeneratingKeys) return
+    // Guard against silently overwriting an existing public key.
+    if (current.hasPublicKey && current.isSetupCompleted) return
 
-  fun dismissSnx1KeyDialog() {
-    _createState.update { it.copy(showSnx1KeyDialog = false, snx1KeyError = null) }
-  }
+    _snx1SetupState.update {
+      it.copy(
+        isGeneratingKeys = true,
+        setupError = null,
+        exportedFileLocation = null,
+        hasExportedPrivateKey = false,
+      )
+    }
 
-  fun saveSnx1PublicKey(keyIdInput: String, pemInput: String) {
-    val cleanId =
+    viewModelScope.launch {
       try {
-        Snx1CryptoEngine.validateKeyId(keyIdInput)
-      } catch (e: Exception) {
-        _createState.update { it.copy(snx1KeyError = e.message ?: "Key ID tidak valid.") }
-        return
-      }
+        val pair =
+          withContext(Dispatchers.Default) {
+            Snx1CryptoEngine.generateRsa3072KeyPairPem(Snx1CryptoEngine.DEFAULT_KEY_ID)
+          }
+        val parsedPublic =
+          Snx1CryptoEngine.parseRsa3072PublicKey(pair.publicKeyPem).getOrThrow()
+        activeSnx1PublicKey = parsedPublic
 
-    val keyResult = Snx1CryptoEngine.parseRsa3072PublicKey(pemInput)
-    keyResult
-      .onSuccess { pubKey ->
-        activeSnx1PublicKey = pubKey
-        viewModelScope.launch {
-          preferencesRepository.saveSnx1KeyConfig(cleanId, pemInput)
-          _createState.update {
+        // Persist ONLY Key ID + X.509 Public Key PEM; never persist privateKeyPem.
+        preferencesRepository.saveGeneratedSnx1Setup(
+          keyId = pair.keyId,
+          publicKeyPem = pair.publicKeyPem,
+          createdAtMillis = System.currentTimeMillis(),
+        )
+
+        _snx1SetupState.update {
+          it.copy(
+            isGeneratingKeys = false,
+            isSetupCompleted = true,
+            hasPublicKey = true,
+            isMissingKeyRecovery = false,
+            keyId = pair.keyId,
+            pendingPrivateKeyPem = pair.privateKeyPem,
+            setupError = null,
+          )
+        }
+      } catch (e: Exception) {
+        _snx1SetupState.update {
+          it.copy(
+            isGeneratingKeys = false,
+            setupError = e.localizedMessage ?: "Gagal membuat pasangan kunci RSA-3072.",
+          )
+        }
+      }
+    }
+  }
+
+  fun exportPrivateKeyToDownloads() {
+    val pem = _snx1SetupState.value.pendingPrivateKeyPem ?: return
+    if (_snx1SetupState.value.isExportingKey) return
+    _snx1SetupState.update { it.copy(isExportingKey = true, setupError = null) }
+
+    viewModelScope.launch {
+      keyExportRepository
+        .exportPrivateKeyToDownloads(pem)
+        .onSuccess { info ->
+          _snx1SetupState.update {
             it.copy(
-              snx1KeyId = cleanId,
-              snx1PublicKeyValid = true,
-              snx1KeyError = null,
-              showSnx1KeyDialog = false,
+              isExportingKey = false,
+              hasExportedPrivateKey = true,
+              exportedFileLocation = info.displayLocation,
+              snackbarMessage = "Private Key berhasil disimpan di ${info.displayLocation}",
             )
           }
         }
-      }
-      .onFailure { err ->
-        _createState.update {
-          it.copy(snx1KeyError = err.message ?: "Public key RSA-3072 tidak valid.")
+        .onFailure { err ->
+          _snx1SetupState.update {
+            it.copy(
+              isExportingKey = false,
+              setupError = err.localizedMessage ?: "Gagal mengekspor Private Key.",
+            )
+          }
         }
+    }
+  }
+
+  fun exportPrivateKeyToUri(uri: Uri) {
+    val pem = _snx1SetupState.value.pendingPrivateKeyPem ?: return
+    if (_snx1SetupState.value.isExportingKey) return
+    _snx1SetupState.update { it.copy(isExportingKey = true, setupError = null) }
+
+    viewModelScope.launch {
+      keyExportRepository
+        .exportPrivateKeyToUri(uri, pem)
+        .onSuccess { info ->
+          _snx1SetupState.update {
+            it.copy(
+              isExportingKey = false,
+              hasExportedPrivateKey = true,
+              exportedFileLocation = info.displayLocation,
+              snackbarMessage = "Private Key berhasil disimpan (${info.fileName})",
+            )
+          }
+        }
+        .onFailure { err ->
+          _snx1SetupState.update {
+            it.copy(
+              isExportingKey = false,
+              setupError = err.localizedMessage ?: "Gagal menyimpan Private Key ke lokasi tersebut.",
+            )
+          }
+        }
+    }
+  }
+
+  fun completeSnx1Setup() {
+    _snx1SetupState.update {
+      it.copy(
+        pendingPrivateKeyPem = null,
+        hasExportedPrivateKey = false,
+        exportedFileLocation = null,
+        setupError = null,
+      )
+    }
+  }
+
+  fun requestResetSnx1KeysInSetup() {
+    _snx1SetupState.update { it.copy(showResetConfirmDialog = true) }
+  }
+
+  fun dismissResetSnx1DialogInSetup() {
+    _snx1SetupState.update { it.copy(showResetConfirmDialog = false) }
+  }
+
+  fun confirmResetAndRegenerateInSetup() {
+    _snx1SetupState.update { it.copy(showResetConfirmDialog = false) }
+    viewModelScope.launch {
+      preferencesRepository.resetSnx1Setup()
+      generateOneTimeSnx1KeyPair()
+    }
+  }
+
+  fun requestResetSnx1KeysFromCreate() {
+    _createState.update { it.copy(showResetConfirmDialog = true) }
+  }
+
+  fun dismissResetSnx1DialogFromCreate() {
+    _createState.update { it.copy(showResetConfirmDialog = false) }
+  }
+
+  fun confirmResetSnx1KeysFromCreate() {
+    _createState.update { it.copy(showResetConfirmDialog = false) }
+    viewModelScope.launch {
+      activeSnx1PublicKey = null
+      preferencesRepository.resetSnx1Setup()
+      _snx1SetupState.update {
+        it.copy(
+          isSetupCompleted = false,
+          hasPublicKey = false,
+          isMissingKeyRecovery = false,
+          pendingPrivateKeyPem = null,
+          hasExportedPrivateKey = false,
+          exportedFileLocation = null,
+          setupError = null,
+        )
       }
+    }
+  }
+
+  fun consumeSetupSnackbar() {
+    _snx1SetupState.update { it.copy(snackbarMessage = null) }
   }
 
   fun generateQrCode(onGenerated: () -> Unit) {
@@ -302,7 +493,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
       return
     }
     if (current.qrFormatMode == QrFormatMode.SNX1_ENCRYPTED && activeSnx1PublicKey == null) {
-      openSnx1KeyDialog()
+      _snx1SetupState.update { it.copy(isMissingKeyRecovery = true, setupError = null) }
       return
     }
 

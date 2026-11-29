@@ -1,7 +1,14 @@
 package com.example.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -14,6 +21,7 @@ import com.example.ui.screens.ManageLogoScreen
 import com.example.ui.screens.QrResultScreen
 import com.example.ui.screens.ScanQrScreen
 import com.example.ui.screens.ScanResultScreen
+import com.example.ui.screens.Snx1KeySetupScreen
 import com.example.ui.viewmodel.SnipExamViewModel
 
 object SnipExamRoutes {
@@ -28,6 +36,34 @@ object SnipExamRoutes {
 
 @Composable
 fun SnipExamNavGraph(viewModel: SnipExamViewModel = viewModel()) {
+  val setupState by viewModel.snx1SetupState.collectAsStateWithLifecycle()
+
+  if (!setupState.isLoaded) {
+    Box(
+      modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+      contentAlignment = Alignment.Center,
+    ) {
+      CircularProgressIndicator()
+    }
+    return
+  }
+
+  if (setupState.requiresSetupFlow) {
+    Snx1KeySetupScreen(
+      state = setupState,
+      canDirectSaveDownloads = viewModel.canDirectSavePrivateKeyToDownloads,
+      onGenerateKeys = viewModel::generateOneTimeSnx1KeyPair,
+      onExportPrivateKeyToDownloads = viewModel::exportPrivateKeyToDownloads,
+      onExportPrivateKeyToUri = viewModel::exportPrivateKeyToUri,
+      onCompleteSetup = viewModel::completeSnx1Setup,
+      onRequestResetKeys = viewModel::requestResetSnx1KeysInSetup,
+      onDismissResetDialog = viewModel::dismissResetSnx1DialogInSetup,
+      onConfirmResetAndRegenerate = viewModel::confirmResetAndRegenerateInSetup,
+      onConsumeSnackbar = viewModel::consumeSetupSnackbar,
+    )
+    return
+  }
+
   val navController = rememberNavController()
 
   val savedLogoInfo by viewModel.savedLogoInfo.collectAsStateWithLifecycle()
@@ -64,9 +100,9 @@ fun SnipExamNavGraph(viewModel: SnipExamViewModel = viewModel()) {
         onMinExitCodeLengthChanged = viewModel::setMinExitCodeLength,
         onToggleUseLogo = viewModel::setPreferUseLogo,
         onFormatModeChanged = viewModel::setQrFormatMode,
-        onOpenSnx1KeyDialog = viewModel::openSnx1KeyDialog,
-        onDismissSnx1KeyDialog = viewModel::dismissSnx1KeyDialog,
-        onSaveSnx1Key = viewModel::saveSnx1PublicKey,
+        onRequestResetSnx1Key = viewModel::requestResetSnx1KeysFromCreate,
+        onDismissResetSnx1Dialog = viewModel::dismissResetSnx1DialogFromCreate,
+        onConfirmResetSnx1Key = viewModel::confirmResetSnx1KeysFromCreate,
         onOpenManageLogo = { navController.navigate(SnipExamRoutes.MANAGE_LOGO) },
         onGenerateClick = {
           viewModel.generateQrCode(
