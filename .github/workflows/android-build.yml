@@ -40,18 +40,33 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare debug keystore
-        run: base64 -d debug.keystore.base64 > debug.keystore
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+        run: |
+          rm -f debug.keystore
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+          fi
+          if [ ! -s debug.keystore ]; then
+            echo "Generating fallback debug.keystore via keytool..."
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests com.example.ExampleUnitTest --stacktrace
+        run: gradle :app:testDebugUnitTest --tests com.example.ExampleUnitTest --stacktrace
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: gradle :app:assembleDebug --stacktrace
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -69,8 +84,8 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/release-upload-key.jks
         run: |
           if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${STORE_PASSWORD}" ] && [ -n "${KEY_PASSWORD}" ]; then
-            echo "${KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_PATH}"
-            ./gradlew :app:assembleRelease --stacktrace
+            echo "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 -d > "${KEYSTORE_PATH}"
+            gradle :app:assembleRelease --stacktrace
             rm -f "${KEYSTORE_PATH}"
             echo "built=true" >> "$GITHUB_OUTPUT"
           else
