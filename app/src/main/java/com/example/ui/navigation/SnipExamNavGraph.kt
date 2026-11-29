@@ -63,6 +63,10 @@ fun SnipExamNavGraph(viewModel: SnipExamViewModel = viewModel()) {
         onToggleExitCodeVisibility = viewModel::toggleExitCodeVisibility,
         onMinExitCodeLengthChanged = viewModel::setMinExitCodeLength,
         onToggleUseLogo = viewModel::setPreferUseLogo,
+        onFormatModeChanged = viewModel::setQrFormatMode,
+        onOpenSnx1KeyDialog = viewModel::openSnx1KeyDialog,
+        onDismissSnx1KeyDialog = viewModel::dismissSnx1KeyDialog,
+        onSaveSnx1Key = viewModel::saveSnx1PublicKey,
         onOpenManageLogo = { navController.navigate(SnipExamRoutes.MANAGE_LOGO) },
         onGenerateClick = {
           viewModel.generateQrCode(
@@ -111,6 +115,7 @@ fun SnipExamNavGraph(viewModel: SnipExamViewModel = viewModel()) {
           navController.popBackStack()
         },
         onQrRawDetected = viewModel::onQrScannedRaw,
+        onScanGalleryImage = viewModel::onScanImageFromGallery,
         onScanValidExitCode = {
           navController.navigate(SnipExamRoutes.SCAN_RESULT)
         },
@@ -123,6 +128,7 @@ fun SnipExamNavGraph(viewModel: SnipExamViewModel = viewModel()) {
       val code = scanState.scannedExitCode.orEmpty()
       ScanResultScreen(
         exitCode = code,
+        statusLabel = scanState.scanStatusLabel,
         onNavigateHome = {
           viewModel.clearScannedSession()
           navController.popBackStack(SnipExamRoutes.HOME, inclusive = false)

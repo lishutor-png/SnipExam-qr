@@ -11,6 +11,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
+data class SnxScanRecord(
+  val payloadHash: String,
+  val encryptedExitCode: String,
+  val exitCodeIv: String,
+  val createdAtMillis: Long,
+  val fileName: String,
+)
+
 class AppDatabase private constructor(context: Context) :
   SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
 
@@ -32,15 +40,38 @@ class AppDatabase private constructor(context: Context) :
       """
         .trimIndent()
     )
+    createSnxScanTable(db)
+  }
+
+  private fun createSnxScanTable(db: SQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS $TABLE_SNX_LOOKUP (
+        $COL_PAYLOAD_HASH TEXT PRIMARY KEY,
+        $COL_ENC_EXIT_CODE TEXT NOT NULL,
+        $COL_EXIT_CODE_IV TEXT NOT NULL,
+        $COL_CREATED_AT INTEGER NOT NULL,
+        $COL_FILE_NAME TEXT NOT NULL
+      )
+      """
+        .trimIndent()
+    )
   }
 
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-    db.execSQL("DROP TABLE IF EXISTS $TABLE_HISTORY")
-    onCreate(db)
+    if (oldVersion < 2) {
+      createSnxScanTable(db)
+    } else {
+      db.execSQL("DROP TABLE IF EXISTS $TABLE_HISTORY")
+      db.execSQL("DROP TABLE IF EXISTS $TABLE_SNX_LOOKUP")
+      onCreate(db)
+    }
   }
 
   override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-    onUpgrade(db, oldVersion, newVersion)
+    db.execSQL("DROP TABLE IF EXISTS $TABLE_HISTORY")
+    db.execSQL("DROP TABLE IF EXISTS $TABLE_SNX_LOOKUP")
+    onCreate(db)
   }
 
   fun observeAllHistory(): Flow<List<QrHistoryEntity>> = historyFlow.asStateFlow()
@@ -106,6 +137,52 @@ class AppDatabase private constructor(context: Context) :
     }
   }
 
+  // --- Local SNX1 SHA-256 Lookup Storage (never exposed in History UI) ---
+
+  suspend fun saveSnxScanRecord(record: SnxScanRecord) {
+    withContext(Dispatchers.IO) {
+      val values =
+        ContentValues().apply {
+          put(COL_PAYLOAD_HASH, record.payloadHash)
+          put(COL_ENC_EXIT_CODE, record.encryptedExitCode)
+          put(COL_EXIT_CODE_IV, record.exitCodeIv)
+          put(COL_CREATED_AT, record.createdAtMillis)
+          put(COL_FILE_NAME, record.fileName)
+        }
+      writableDatabase.insertWithOnConflict(
+        TABLE_SNX_LOOKUP,
+        null,
+        values,
+        SQLiteDatabase.CONFLICT_REPLACE,
+      )
+    }
+  }
+
+  suspend fun findSnxScanRecordByHash(payloadHash: String): SnxScanRecord? =
+    withContext(Dispatchers.IO) {
+      val cursor =
+        readableDatabase.query(
+          TABLE_SNX_LOOKUP,
+          null,
+          "$COL_PAYLOAD_HASH = ?",
+          arrayOf(payloadHash),
+          null,
+          null,
+          null,
+          "1",
+        )
+      cursor.use { c ->
+        if (!c.moveToFirst()) return@withContext null
+        SnxScanRecord(
+          payloadHash = c.getString(c.getColumnIndexOrThrow(COL_PAYLOAD_HASH)),
+          encryptedExitCode = c.getString(c.getColumnIndexOrThrow(COL_ENC_EXIT_CODE)),
+          exitCodeIv = c.getString(c.getColumnIndexOrThrow(COL_EXIT_CODE_IV)),
+          createdAtMillis = c.getLong(c.getColumnIndexOrThrow(COL_CREATED_AT)),
+          fileName = c.getString(c.getColumnIndexOrThrow(COL_FILE_NAME)),
+        )
+      }
+    }
+
   private fun queryAllSync(): List<QrHistoryEntity> {
     val result = mutableListOf<QrHistoryEntity>()
     val cursor =
@@ -148,8 +225,9 @@ class AppDatabase private constructor(context: Context) :
 
   companion object {
     private const val DATABASE_NAME = "snipexam_qr_history.db"
-    private const val DATABASE_VERSION = 1
+    private const val DATABASE_VERSION = 2
     private const val TABLE_HISTORY = "qr_history"
+    private const val TABLE_SNX_LOOKUP = "snx_scan_records"
 
     private const val COL_ID = "id"
     private const val COL_CREATED_AT = "created_at_millis"
@@ -159,6 +237,10 @@ class AppDatabase private constructor(context: Context) :
     private const val COL_IMAGE_URI = "image_uri"
     private const val COL_RESOLUTION_PX = "resolution_px"
     private const val COL_USED_LOGO = "used_logo"
+
+    private const val COL_PAYLOAD_HASH = "payload_hash"
+    private const val COL_ENC_EXIT_CODE = "encrypted_exit_code"
+    private const val COL_EXIT_CODE_IV = "exit_code_iv"
 
     @Volatile private var INSTANCE: AppDatabase? = null
 

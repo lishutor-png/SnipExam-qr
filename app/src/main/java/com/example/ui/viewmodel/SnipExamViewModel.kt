@@ -8,15 +8,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.QrHistoryEntity
+import com.example.data.local.SnxScanRecord
 import com.example.data.repository.LogoStorageRepository
 import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.QrExportRepository
 import com.example.data.repository.QrHistoryRepository
 import com.example.data.repository.SavedLogoInfo
+import com.example.data.security.ExitCodeKeystoreCipher
 import com.example.domain.ExitCodeValidationResult
 import com.example.domain.MIN_EXIT_CODE_LENGTH
 import com.example.domain.QrScanParseResult
 import com.example.domain.SnipExamPayload
+import com.example.domain.Snx1CryptoEngine
 import com.example.domain.UrlValidationResult
 import com.example.qr.QrCodeEngine
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +33,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.interfaces.RSAPublicKey
+
+enum class QrFormatMode {
+  SNX1_ENCRYPTED,
+  STANDARD_EG,
+}
 
 data class CreateQrUiState(
   val urlInput: String = "",
@@ -37,6 +46,11 @@ data class CreateQrUiState(
   val showExitCode: Boolean = false,
   val minExitCodeLength: Int = MIN_EXIT_CODE_LENGTH,
   val useLogoWhenAvailable: Boolean = true,
+  val qrFormatMode: QrFormatMode = QrFormatMode.SNX1_ENCRYPTED,
+  val snx1KeyId: String = "",
+  val snx1PublicKeyValid: Boolean = false,
+  val snx1KeyError: String? = null,
+  val showSnx1KeyDialog: Boolean = false,
   val urlTouched: Boolean = false,
   val exitCodeTouched: Boolean = false,
   val isGenerating: Boolean = false,
@@ -44,8 +58,11 @@ data class CreateQrUiState(
   val urlValidation: UrlValidationResult = SnipExamPayload.validateExamUrl(urlInput)
   val exitCodeValidation: ExitCodeValidationResult =
     SnipExamPayload.validateExitCode(exitCodeInput, minExitCodeLength)
+  val isFormatReady: Boolean =
+    qrFormatMode == QrFormatMode.STANDARD_EG || (snx1PublicKeyValid && snx1KeyId.isNotBlank())
   val canGenerate: Boolean =
     !isGenerating &&
+      isFormatReady &&
       urlValidation is UrlValidationResult.Valid &&
       exitCodeValidation is ExitCodeValidationResult.Valid
 }
@@ -58,6 +75,7 @@ data class QrResultUiState(
   val hasSavedLogo: Boolean = false,
   val verificationFailureMessage: String? = null,
   val platformLabel: String = "",
+  val formatLabel: String = "",
   val selectedResolutionPx: Int = 2048,
   val savedFileName: String? = null,
   val savedToGallery: Boolean = false,
@@ -77,9 +95,11 @@ data class ManageLogoUiState(
 
 data class ScanQrUiState(
   val scannedExitCode: String? = null,
+  val scanStatusLabel: String = "",
   val scanErrorMessage: String? = null,
   val isPaused: Boolean = false,
   val torchEnabled: Boolean = false,
+  val isDecodingGalleryImage: Boolean = false,
 )
 
 data class HistoryItemUi(
@@ -102,8 +122,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
   private val preferencesRepository = PreferencesRepository(application)
   private val logoRepository = LogoStorageRepository(application)
   private val exportRepository = QrExportRepository(application, preferencesRepository)
-  private val historyRepository =
-    QrHistoryRepository(AppDatabase.getInstance(application))
+  private val historyRepository = QrHistoryRepository(AppDatabase.getInstance(application))
 
   val savedLogoInfo: StateFlow<SavedLogoInfo?> = logoRepository.logoInfo
 
@@ -129,10 +148,11 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
   private val _historyState = MutableStateFlow(HistoryUiState())
   val historyState: StateFlow<HistoryUiState> = _historyState.asStateFlow()
 
-  // Sensitive payload kept strictly in volatile memory during active session only; never logged or persisted.
+  // Volatile session fields; never logged or written to History UI.
   private var activePayload: String? = null
   private var activeHistoryId: Long? = null
   private var activeFileName: String? = null
+  private var activeSnx1PublicKey: RSAPublicKey? = null
 
   init {
     viewModelScope.launch {
@@ -145,6 +165,40 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
         it.copy(minExitCodeLength = minLen, useLogoWhenAvailable = preferLogo)
       }
       _resultState.update { it.copy(selectedResolutionPx = defaultRes) }
+    }
+
+    viewModelScope.launch {
+      preferencesRepository.snx1KeyConfig.collect { cfg ->
+        if (cfg.isConfigured) {
+          val keyRes = Snx1CryptoEngine.parseRsa3072PublicKey(cfg.publicKeyPem)
+          keyRes
+            .onSuccess { pubKey ->
+              activeSnx1PublicKey = pubKey
+              _createState.update {
+                it.copy(
+                  snx1KeyId = cfg.keyId,
+                  snx1PublicKeyValid = true,
+                  snx1KeyError = null,
+                )
+              }
+            }
+            .onFailure { err ->
+              activeSnx1PublicKey = null
+              _createState.update {
+                it.copy(
+                  snx1KeyId = cfg.keyId,
+                  snx1PublicKeyValid = false,
+                  snx1KeyError = err.localizedMessage,
+                )
+              }
+            }
+        } else {
+          activeSnx1PublicKey = null
+          _createState.update {
+            it.copy(snx1KeyId = "", snx1PublicKeyValid = false, snx1KeyError = null)
+          }
+        }
+      }
     }
 
     viewModelScope.launch {
@@ -169,14 +223,13 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  // --- CREATE QR ACTIONS ---
+  // --- CREATE QR & SNX1 KEY CONFIG ACTIONS ---
 
   fun updateUrlInput(newUrl: String) {
     _createState.update { it.copy(urlInput = newUrl, urlTouched = true) }
   }
 
   fun updateExitCodeInput(newInput: String) {
-    // Only allow ASCII digits; preserve leading zeros strictly as String.
     val digitsOnly = newInput.filter { it in '0'..'9' }
     _createState.update { it.copy(exitCodeInput = digitsOnly, exitCodeTouched = true) }
   }
@@ -196,6 +249,50 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch { preferencesRepository.setPreferUseLogo(useLogo) }
   }
 
+  fun setQrFormatMode(mode: QrFormatMode) {
+    _createState.update { it.copy(qrFormatMode = mode) }
+  }
+
+  fun openSnx1KeyDialog() {
+    _createState.update { it.copy(showSnx1KeyDialog = true, snx1KeyError = null) }
+  }
+
+  fun dismissSnx1KeyDialog() {
+    _createState.update { it.copy(showSnx1KeyDialog = false, snx1KeyError = null) }
+  }
+
+  fun saveSnx1PublicKey(keyIdInput: String, pemInput: String) {
+    val cleanId =
+      try {
+        Snx1CryptoEngine.validateKeyId(keyIdInput)
+      } catch (e: Exception) {
+        _createState.update { it.copy(snx1KeyError = e.message ?: "Key ID tidak valid.") }
+        return
+      }
+
+    val keyResult = Snx1CryptoEngine.parseRsa3072PublicKey(pemInput)
+    keyResult
+      .onSuccess { pubKey ->
+        activeSnx1PublicKey = pubKey
+        viewModelScope.launch {
+          preferencesRepository.saveSnx1KeyConfig(cleanId, pemInput)
+          _createState.update {
+            it.copy(
+              snx1KeyId = cleanId,
+              snx1PublicKeyValid = true,
+              snx1KeyError = null,
+              showSnx1KeyDialog = false,
+            )
+          }
+        }
+      }
+      .onFailure { err ->
+        _createState.update {
+          it.copy(snx1KeyError = err.message ?: "Public key RSA-3072 tidak valid.")
+        }
+      }
+  }
+
   fun generateQrCode(onGenerated: () -> Unit) {
     val current = _createState.value
     val urlRes = current.urlValidation
@@ -204,18 +301,38 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
       _createState.update { it.copy(urlTouched = true, exitCodeTouched = true) }
       return
     }
+    if (current.qrFormatMode == QrFormatMode.SNX1_ENCRYPTED && activeSnx1PublicKey == null) {
+      openSnx1KeyDialog()
+      return
+    }
 
     _createState.update { it.copy(isGenerating = true) }
 
     viewModelScope.launch {
-      val payload = SnipExamPayload.buildPayload(urlRes.normalizedUrl, codeRes.code)
+      val plainPayload = SnipExamPayload.buildPayload(urlRes.normalizedUrl, codeRes.code)
+      val isSnx1 = current.qrFormatMode == QrFormatMode.SNX1_ENCRYPTED
+
+      val finalPayload =
+        if (isSnx1) {
+          val pubKey = activeSnx1PublicKey!!
+          withContext(Dispatchers.Default) {
+            Snx1CryptoEngine.encryptPayload(
+              plaintextPayload = plainPayload,
+              rsaPublicKey = pubKey,
+              keyId = current.snx1KeyId,
+            )
+          }
+        } else {
+          plainPayload
+        }
+
       val savedLogo = logoRepository.loadSavedLogoBitmap()
       val wantLogo = current.useLogoWhenAvailable && savedLogo != null
 
       val renderResult =
         withContext(Dispatchers.Default) {
           QrCodeEngine.generateAndVerifyQr(
-            payload = payload,
+            payload = finalPayload,
             sizePx = 1024,
             logoBitmap = savedLogo,
             useLogo = wantLogo,
@@ -224,14 +341,30 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
 
       val now = System.currentTimeMillis()
       val draftName = exportRepository.buildNextFileName(now)
+      val formatLabel = if (isSnx1) "SNX1 Terenkripsi" else "Standar"
 
-      // Persist ONLY non-sensitive metadata to local Room history.
+      if (isSnx1) {
+        val payloadHash = Snx1CryptoEngine.sha256Hex(finalPayload)
+        val protected =
+          withContext(Dispatchers.IO) { ExitCodeKeystoreCipher.encrypt(codeRes.code) }
+        historyRepository.saveSnxScanRecord(
+          SnxScanRecord(
+            payloadHash = payloadHash,
+            encryptedExitCode = protected.ciphertextBase64,
+            exitCodeIv = protected.ivBase64,
+            createdAtMillis = now,
+            fileName = draftName,
+          )
+        )
+      }
+
+      // Persist ONLY non-sensitive metadata to local history.
       val historyId =
         historyRepository.insert(
           QrHistoryEntity(
             createdAtMillis = now,
             fileName = draftName,
-            platformLabel = urlRes.platform.label,
+            platformLabel = "${urlRes.platform.label} • $formatLabel",
             saveStatus = "Dibuat (Belum disimpan)",
             imageUri = null,
             resolutionPx = _resultState.value.selectedResolutionPx,
@@ -239,7 +372,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
           )
         )
 
-      activePayload = payload
+      activePayload = finalPayload
       activeHistoryId = historyId
       activeFileName = draftName
 
@@ -252,6 +385,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
           hasSavedLogo = savedLogo != null,
           verificationFailureMessage = renderResult.failureReason,
           platformLabel = urlRes.platform.label,
+          formatLabel = formatLabel,
           savedFileName = null,
           savedToGallery = false,
           isBusy = false,
@@ -430,9 +564,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
               )
             }
           }
-          _resultState.update {
-            it.copy(isBusy = false, shareUriEvent = uri)
-          }
+          _resultState.update { it.copy(isBusy = false, shareUriEvent = uri) }
         }
         .onFailure { error ->
           _resultState.update {
@@ -552,16 +684,49 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
     _logoState.update { it.copy(snackbarMessage = null) }
   }
 
-  // --- SCANNER ACTIONS ---
+  // --- SCANNER ACTIONS (Supports SNX1 local SHA-256 lookup + Legacy |EG| fallback) ---
 
   fun onQrScannedRaw(rawText: String) {
     if (_scanState.value.isPaused) return
+    _scanState.update { it.copy(isPaused = true) }
+
+    if (Snx1CryptoEngine.isValidSnx1Envelope(rawText)) {
+      viewModelScope.launch {
+        val hash = Snx1CryptoEngine.sha256Hex(rawText)
+        val match = historyRepository.findSnxScanRecordByHash(hash)
+        val decryptedCode =
+          match?.let { ExitCodeKeystoreCipher.decrypt(it.exitCodeIv, it.encryptedExitCode) }
+
+        if (!decryptedCode.isNullOrBlank()) {
+          _scanState.update {
+            it.copy(
+              scannedExitCode = decryptedCode,
+              scanStatusLabel = "QR SNX1 Terverifikasi (Dibuat di perangkat ini)",
+              scanErrorMessage = null,
+              isPaused = true,
+            )
+          }
+        } else {
+          _scanState.update {
+            it.copy(
+              scannedExitCode = null,
+              scanStatusLabel = "",
+              scanErrorMessage =
+                "QR SNX1 tidak dikenali atau tidak dibuat oleh aplikasi pada perangkat ini.",
+              isPaused = true,
+            )
+          }
+        }
+      }
+      return
+    }
 
     when (val parsed = SnipExamPayload.parseScannedPayload(rawText)) {
       is QrScanParseResult.Valid -> {
         _scanState.update {
           it.copy(
             scannedExitCode = parsed.exitCode,
+            scanStatusLabel = "QR SnipExam Standar Valid",
             scanErrorMessage = null,
             isPaused = true,
           )
@@ -571,6 +736,7 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
         _scanState.update {
           it.copy(
             scannedExitCode = null,
+            scanStatusLabel = "",
             scanErrorMessage = parsed.message,
             isPaused = true,
           )
@@ -580,7 +746,50 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
         _scanState.update {
           it.copy(
             scannedExitCode = null,
+            scanStatusLabel = "",
             scanErrorMessage = parsed.message,
+            isPaused = true,
+          )
+        }
+      }
+    }
+  }
+
+  fun onScanImageFromGallery(uri: Uri) {
+    _scanState.update { it.copy(isDecodingGalleryImage = true, isPaused = true) }
+    viewModelScope.launch {
+      val decodedText =
+        withContext(Dispatchers.IO) {
+          try {
+            val resolver = getApplication<Application>().contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            val sample = if (maxDim > 1024) maxOf(1, maxDim / 1024) else 1
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp =
+              resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: return@withContext null
+            try {
+              QrCodeEngine.verifyBitmap(bmp)
+            } finally {
+              bmp.recycle()
+            }
+          } catch (_: Exception) {
+            null
+          }
+        }
+
+      _scanState.update { it.copy(isDecodingGalleryImage = false) }
+      if (!decodedText.isNullOrBlank()) {
+        // Temporarily unpause so onQrScannedRaw processes it cleanly.
+        _scanState.update { it.copy(isPaused = false) }
+        onQrScannedRaw(decodedText)
+      } else {
+        _scanState.update {
+          it.copy(
+            scannedExitCode = null,
+            scanErrorMessage = "Gambar yang dipilih tidak mengandung QR Code yang dapat dibaca.",
             isPaused = true,
           )
         }
@@ -590,7 +799,12 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
 
   fun retryScanning() {
     _scanState.update {
-      it.copy(scannedExitCode = null, scanErrorMessage = null, isPaused = false)
+      it.copy(
+        scannedExitCode = null,
+        scanStatusLabel = "",
+        scanErrorMessage = null,
+        isPaused = false,
+      )
     }
   }
 
@@ -602,9 +816,11 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
     _scanState.update {
       it.copy(
         scannedExitCode = null,
+        scanStatusLabel = "",
         scanErrorMessage = null,
         isPaused = false,
         torchEnabled = false,
+        isDecodingGalleryImage = false,
       )
     }
   }

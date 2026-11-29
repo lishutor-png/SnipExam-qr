@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -19,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,6 +91,7 @@ fun ScanQrScreen(
   state: ScanQrUiState,
   onNavigateBack: () -> Unit,
   onQrRawDetected: (String) -> Unit,
+  onScanGalleryImage: (Uri) -> Unit,
   onScanValidExitCode: () -> Unit,
   onRetryScan: () -> Unit,
   onToggleTorch: () -> Unit,
@@ -107,6 +111,13 @@ fun ScanQrScreen(
     ) { granted ->
       hasCameraPermission = granted
       permissionRequestedOnce = true
+    }
+
+  val galleryPickerLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+      uri?.let(onScanGalleryImage)
     }
 
   LaunchedEffect(Unit) {
@@ -136,6 +147,11 @@ fun ScanQrScreen(
         CameraPermissionPrompt(
           permissionRequestedOnce = permissionRequestedOnce,
           onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+          onPickFromGallery = {
+            galleryPickerLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+          },
           onOpenSettings = {
             val intent =
               Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -149,67 +165,72 @@ fun ScanQrScreen(
           isPaused = state.isPaused,
           torchEnabled = state.torchEnabled,
           onToggleTorch = onToggleTorch,
+          onPickFromGallery = {
+            galleryPickerLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+          },
           onQrRawDetected = onQrRawDetected,
         )
+      }
 
-        // Error overlay when QR is invalid or not SnipExam format
-        state.scanErrorMessage?.let { errorMsg ->
-          Box(
-            modifier =
-              Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f))
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
+      // Error overlay when QR is invalid, unrecognized, or not created by this app
+      state.scanErrorMessage?.let { errorMsg ->
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .background(Color.Black.copy(alpha = 0.65f))
+              .padding(24.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = PureWhite,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).testTag("scan_error_dialog"),
           ) {
-            Surface(
-              shape = RoundedCornerShape(20.dp),
-              color = PureWhite,
-              modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).testTag("scan_error_dialog"),
+            Column(
+              modifier = Modifier.padding(24.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-              Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ErrorRedContainer,
+                modifier = Modifier.size(56.dp),
               ) {
-                Surface(
-                  shape = RoundedCornerShape(14.dp),
-                  color = ErrorRedContainer,
-                  modifier = Modifier.size(56.dp),
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                      imageVector = Icons.Filled.ErrorOutline,
-                      contentDescription = null,
-                      tint = ErrorRed,
-                      modifier = Modifier.size(32.dp),
-                    )
-                  }
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Filled.ErrorOutline,
+                    contentDescription = null,
+                    tint = ErrorRed,
+                    modifier = Modifier.size(32.dp),
+                  )
                 }
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                  text = errorMsg,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
-                  textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                  text =
-                    "Pastikan QR yang dipindai dibuat oleh SnipExam QR Generator dan pencahayaan cukup.",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                Button(
-                  onClick = onRetryScan,
-                  shape = RoundedCornerShape(14.dp),
-                  colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-                  modifier = Modifier.fillMaxWidth().height(52.dp).testTag("retry_scan_button"),
-                ) {
-                  Icon(Icons.Filled.Refresh, contentDescription = null)
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text("Coba Pindai Lagi", fontWeight = FontWeight.Bold)
-                }
+              }
+              Spacer(modifier = Modifier.height(14.dp))
+              Text(
+                text = errorMsg,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text =
+                  "Pastikan QR dibuat oleh aplikasi SnipExam QR Generator di perangkat ini.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+              )
+              Spacer(modifier = Modifier.height(18.dp))
+              Button(
+                onClick = onRetryScan,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("retry_scan_button"),
+              ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Coba Pindai Lagi", fontWeight = FontWeight.Bold)
               }
             }
           }
@@ -223,6 +244,7 @@ fun ScanQrScreen(
 private fun CameraPermissionPrompt(
   permissionRequestedOnce: Boolean,
   onRequestPermission: () -> Unit,
+  onPickFromGallery: () -> Unit,
   onOpenSettings: () -> Unit,
 ) {
   Box(
@@ -263,7 +285,7 @@ private fun CameraPermissionPrompt(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
           text =
-            "Kamera hanya digunakan secara lokal untuk memindai QR SnipExam dan menampilkan kode keluar ujian.",
+            "Kamera digunakan untuk memindai QR SnipExam secara langsung, atau Anda dapat memilih gambar QR dari galeri.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
@@ -277,12 +299,22 @@ private fun CameraPermissionPrompt(
         ) {
           Text("Izinkan Kamera", fontWeight = FontWeight.Bold)
         }
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedButton(
+          onClick = onPickFromGallery,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("scan_gallery_fallback_button"),
+        ) {
+          Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Pilih Gambar QR dari Galeri")
+        }
         if (permissionRequestedOnce) {
-          Spacer(modifier = Modifier.height(10.dp))
+          Spacer(modifier = Modifier.height(8.dp))
           OutlinedButton(
             onClick = onOpenSettings,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("open_settings_button"),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_settings_button"),
           ) {
             Text("Buka Pengaturan Aplikasi")
           }
@@ -297,6 +329,7 @@ private fun CameraQrScannerContent(
   isPaused: Boolean,
   torchEnabled: Boolean,
   onToggleTorch: () -> Unit,
+  onPickFromGallery: () -> Unit,
   onQrRawDetected: (String) -> Unit,
 ) {
   val context = LocalContext.current
@@ -389,19 +422,18 @@ private fun CameraQrScannerContent(
       val cornerLen = boxSize * 0.14f
       val bracketPath =
         Path().apply {
-          // Top-left
           moveTo(left, top + cornerLen)
           lineTo(left, top)
           lineTo(left + cornerLen, top)
-          // Top-right
+
           moveTo(right - cornerLen, top)
           lineTo(right, top)
           lineTo(right, top + cornerLen)
-          // Bottom-right
+
           moveTo(right, bottom - cornerLen)
           lineTo(right, bottom)
           lineTo(right - cornerLen, bottom)
-          // Bottom-left
+
           moveTo(left + cornerLen, bottom)
           lineTo(left, bottom)
           lineTo(left, bottom - cornerLen)
@@ -413,33 +445,57 @@ private fun CameraQrScannerContent(
       )
     }
 
-    // Bottom Thumb-Reach Controls & Instruction
+    // Bottom Thumb-Reach Controls: Flash + Scan from Gallery
     Column(
-      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(24.dp),
+      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Button(
-        onClick = onToggleTorch,
-        shape = RoundedCornerShape(24.dp),
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = if (torchEnabled) GoldAccent else Color.Black.copy(alpha = 0.72f),
-            contentColor = if (torchEnabled) Color(0xFF0F172A) else PureWhite,
-          ),
-        modifier = Modifier.height(48.dp).testTag("toggle_torch_button"),
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(
-          imageVector =
-            if (torchEnabled) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = if (torchEnabled) "Matikan Flash" else "Nyalakan Flash",
-          fontWeight = FontWeight.SemiBold,
-        )
+        Button(
+          onClick = onToggleTorch,
+          shape = RoundedCornerShape(24.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = if (torchEnabled) GoldAccent else Color.Black.copy(alpha = 0.72f),
+              contentColor = if (torchEnabled) Color(0xFF0F172A) else PureWhite,
+            ),
+          modifier = Modifier.height(48.dp).testTag("toggle_torch_button"),
+        ) {
+          Icon(
+            imageVector =
+              if (torchEnabled) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = if (torchEnabled) "Matikan Flash" else "Flash",
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+
+        Button(
+          onClick = onPickFromGallery,
+          shape = RoundedCornerShape(24.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = RoyalBlue,
+              contentColor = PureWhite,
+            ),
+          modifier = Modifier.height(48.dp).testTag("scan_from_gallery_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.PhotoLibrary,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(text = "Dari Galeri", fontWeight = FontWeight.SemiBold)
+        }
       }
 
       Surface(

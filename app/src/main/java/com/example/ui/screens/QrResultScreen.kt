@@ -156,8 +156,17 @@ fun QrResultScreen(
                 contentDescription = null,
                 tint = SuccessGreen,
               )
+              val labelDetails =
+                listOf(state.platformLabel, state.formatLabel)
+                  .filter { it.isNotBlank() }
+                  .joinToString(" • ")
               Text(
-                text = "QR berhasil dibuat & terverifikasi • ${state.platformLabel}",
+                text =
+                  if (labelDetails.isNotBlank()) {
+                    "QR berhasil dibuat & terverifikasi • $labelDetails"
+                  } else {
+                    "QR berhasil dibuat & terverifikasi"
+                  },
                 style = MaterialTheme.typography.titleMedium,
                 color = SuccessGreen,
                 fontWeight = FontWeight.Bold,

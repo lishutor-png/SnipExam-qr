@@ -66,6 +66,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ScanResultScreen(
   exitCode: String,
+  statusLabel: String,
   onNavigateHome: () -> Unit,
   onScanAnother: () -> Unit,
 ) {
@@ -123,15 +124,16 @@ fun ScanResultScreen(
             contentAlignment = Alignment.Center,
           ) {
             Text(
-              text = "QR SnipExam Valid",
+              text = statusLabel.ifBlank { "QR SnipExam Valid" },
               style = MaterialTheme.typography.titleMedium,
               color = SuccessGreen,
               fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
             )
           }
         }
 
-        // Strict Exit-Code-Only Display Card (NO URL, NO |EG|, NO raw payload)
+        // Strict Exit-Code-Only Display Card (NO URL, NO full payload)
         Surface(
           shape = RoundedCornerShape(24.dp),
           color = PureWhite,

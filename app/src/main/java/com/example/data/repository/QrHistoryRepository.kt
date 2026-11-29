@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.local.AppDatabase
 import com.example.data.local.QrHistoryEntity
+import com.example.data.local.SnxScanRecord
 import kotlinx.coroutines.flow.Flow
 
 class QrHistoryRepository(private val database: AppDatabase) {
@@ -25,4 +26,9 @@ class QrHistoryRepository(private val database: AppDatabase) {
   suspend fun deleteById(id: Long) = database.deleteById(id)
 
   suspend fun clearAll() = database.clearAll()
+
+  suspend fun saveSnxScanRecord(record: SnxScanRecord) = database.saveSnxScanRecord(record)
+
+  suspend fun findSnxScanRecordByHash(payloadHash: String): SnxScanRecord? =
+    database.findSnxScanRecordByHash(payloadHash)
 }
