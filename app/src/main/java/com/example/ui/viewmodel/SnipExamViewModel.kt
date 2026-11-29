@@ -136,6 +136,8 @@ class SnipExamViewModel(application: Application) : AndroidViewModel(application
 
   init {
     viewModelScope.launch {
+      logoRepository.refreshLogoState()
+      historyRepository.refresh()
       val minLen = preferencesRepository.minExitCodeLength.first()
       val defaultRes = preferencesRepository.defaultResolutionPx.first()
       val preferLogo = preferencesRepository.preferUseLogo.first()

@@ -16,14 +16,10 @@ class AppDatabase private constructor(context: Context) :
 
   private val historyFlow = MutableStateFlow<List<QrHistoryEntity>>(emptyList())
 
-  init {
-    historyFlow.value = queryAllSync()
-  }
-
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL(
       """
-      CREATE TABLE $TABLE_HISTORY (
+      CREATE TABLE IF NOT EXISTS $TABLE_HISTORY (
         $COL_ID INTEGER PRIMARY KEY AUTOINCREMENT,
         $COL_CREATED_AT INTEGER NOT NULL,
         $COL_FILE_NAME TEXT NOT NULL,
@@ -43,9 +39,19 @@ class AppDatabase private constructor(context: Context) :
     onCreate(db)
   }
 
+  override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    onUpgrade(db, oldVersion, newVersion)
+  }
+
   fun observeAllHistory(): Flow<List<QrHistoryEntity>> = historyFlow.asStateFlow()
 
   fun observeCount(): Flow<Int> = historyFlow.map { it.size }
+
+  suspend fun refreshHistory() {
+    withContext(Dispatchers.IO) {
+      historyFlow.value = queryAllSync()
+    }
+  }
 
   suspend fun insertHistory(item: QrHistoryEntity): Long =
     withContext(Dispatchers.IO) {
@@ -141,7 +147,7 @@ class AppDatabase private constructor(context: Context) :
   }
 
   companion object {
-    private const val DATABASE_NAME = "snipexam_qr_local.db"
+    private const val DATABASE_NAME = "snipexam_qr_history.db"
     private const val DATABASE_VERSION = 1
     private const val TABLE_HISTORY = "qr_history"
 

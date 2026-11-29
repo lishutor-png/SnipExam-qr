@@ -9,6 +9,8 @@ class QrHistoryRepository(private val database: AppDatabase) {
   val allHistory: Flow<List<QrHistoryEntity>> = database.observeAllHistory()
   val historyCount: Flow<Int> = database.observeCount()
 
+  suspend fun refresh() = database.refreshHistory()
+
   suspend fun insert(item: QrHistoryEntity): Long = database.insertHistory(item)
 
   suspend fun updateEntry(

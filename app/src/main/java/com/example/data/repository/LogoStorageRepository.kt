@@ -40,7 +40,7 @@ class LogoStorageRepository(private val context: Context) {
   private val logoFile: File
     get() = File(logoDir, LOGO_FILE_NAME)
 
-  private val _logoInfo = MutableStateFlow<SavedLogoInfo?>(readLogoInfoSync())
+  private val _logoInfo = MutableStateFlow<SavedLogoInfo?>(null)
   val logoInfo: StateFlow<SavedLogoInfo?> = _logoInfo.asStateFlow()
 
   private fun readLogoInfoSync(): SavedLogoInfo? {
