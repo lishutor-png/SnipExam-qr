@@ -10,43 +10,43 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Parameter kontrak wire-format S1 yang WAJIB dicocokkan 1:1 dengan implementasi di proyek
- * SnipExam siswa (`S1Crypto.kt`, `S1KeyProvider.kt`, dan `QrExamParser.kt`) sebelum dinyatakan
- * kompatibel.
- *
- * TODO(S1-SYNC): Ketiga file referensi SnipExam siswa belum tersedia di repositori Generator ini.
- * Verifikasi dan sesuaikan konstanta di bawah ini dengan kode SnipExam siswa sebelum produksi!
+ * Parameter kontrak wire-format S1 hasil audit SnipExam siswa (Key ID: A1):
+ * - ECDH P-256 (secp256r1): raw 32-byte big-endian X-coordinate shared secret (tanpa SHA-256 / prefix / suffix)
+ * - HKDF-SHA256 (RFC 5869): IKM = 32-byte raw shared secret, Salt = 16-byte raw salt, Info = "SNIPEXAM-S1-AES256GCM|A1", Output = 32 byte
+ * - AES-256-GCM: 12-byte raw nonce, 128-bit tag, ciphertext || tag16
+ * - AAD: UTF-8 dari "S1.<KEY_ID>.<EPHEMERAL_PUBLIC_KEY>.<SALT>" (4 segmen, TANPA nonce)
+ * - Envelope: "S1.<KEY_ID>.<EPHEMERAL_PUBLIC_KEY>.<SALT>.<NONCE>.<CIPHERTEXT>" (Base64URL tanpa padding)
  */
 object S1WireContract {
-  // TODO(S1-SYNC): Cocokkan prefix, pemisah, dan urutan field payload pada QrExamParser.kt siswa.
   const val VERSION_PREFIX = "S1"
   const val FIELD_SEPARATOR = "."
 
-  // TODO(S1-SYNC): Cocokkan panjang salt HKDF pada S1Crypto.kt siswa (mis. 16 atau 32 byte).
+  const val ECDH_SHARED_SECRET_BYTES = 32
   const val HKDF_SALT_BYTES = 16
-
-  // TODO(S1-SYNC): Cocokkan panjang nonce AES-GCM pada S1Crypto.kt siswa (umumnya 12 byte).
   const val GCM_NONCE_BYTES = 12
   const val GCM_TAG_BITS = 128
+  const val GCM_TAG_BYTES = 16
 
-  // TODO(S1-SYNC): Cocokkan nilai info HKDF-SHA256 persis byte-per-byte dengan S1Crypto.kt siswa.
-  const val HKDF_INFO_STRING = "SNIPEXAM-S1-AES256GCM"
+  const val HKDF_INFO_PREFIX = "SNIPEXAM-S1-AES256GCM"
+  const val HKDF_INFO_A1 = "SNIPEXAM-S1-AES256GCM|A1"
 
-  // TODO(S1-SYNC): Cocokkan format AAD AES-GCM (header terautentikasi) dengan S1Crypto.kt siswa.
-  fun buildHeaderAad(keyId: String, ephemeralPubB64u: String, saltB64u: String, nonceB64u: String): ByteArray =
-    "$VERSION_PREFIX$FIELD_SEPARATOR$keyId$FIELD_SEPARATOR$ephemeralPubB64u$FIELD_SEPARATOR$saltB64u$FIELD_SEPARATOR$nonceB64u"
+  fun buildHkdfInfo(keyId: String = S1KeyProvider.KEY_ID): ByteArray =
+    "$HKDF_INFO_PREFIX|$keyId".toByteArray(Charsets.UTF_8)
+
+  fun buildHeaderAad(keyId: String, ephemeralPubB64u: String, saltB64u: String): ByteArray =
+    "$VERSION_PREFIX$FIELD_SEPARATOR$keyId$FIELD_SEPARATOR$ephemeralPubB64u$FIELD_SEPARATOR$saltB64u"
       .toByteArray(Charsets.UTF_8)
 
-  // TODO(S1-SYNC): Cocokkan serialisasi plaintext di dalam AES-GCM dengan QrExamParser.kt siswa.
   fun serializePlaintext(examUrl: String, exitCode: String): String =
     SnipExamPayload.buildPayload(examUrl, exitCode)
 
+  // Tetap false sampai QR hasil generator terkonfirmasi lolos dekripsi langsung oleh proyek SnipExam siswa.
   const val IS_STUDENT_CONTRACT_VERIFIED = false
 }
 
 /**
  * S1 encryption engine using ECDH P-256 + HKDF-SHA256 + AES-256-GCM.
- * Generates a fresh ephemeral P-256 keypair, random salt, and random nonce for every QR.
+ * Generates a fresh ephemeral P-256 keypair, random 16-byte salt, and random 12-byte nonce per QR.
  */
 object S1CryptoEngine {
 
@@ -60,37 +60,43 @@ object S1CryptoEngine {
     recipientPublicKey: ECPublicKey = S1KeyProvider.loadPinnedPublicKey(),
     keyId: String = S1KeyProvider.KEY_ID,
   ): String {
-    // 1. Fresh ephemeral ECDH P-256 keypair per QR
+    val cleanKeyId = Snx1CryptoEngine.validateKeyId(keyId)
+
+    // 1. Fresh ephemeral ECDH P-256 (secp256r1) keypair per QR
     val keyPairGen = KeyPairGenerator.getInstance("EC")
     keyPairGen.initialize(S1KeyProvider.ecParameterSpec, secureRandom)
     val ephemeralKeyPair = keyPairGen.generateKeyPair()
     val ephemeralPublic = ephemeralKeyPair.public as ECPublicKey
     val ephemeralPubB64u = S1KeyProvider.encodeUncompressedP256Point(ephemeralPublic)
 
-    // 2. ECDH shared secret
+    // 2. ECDH shared secret: raw 32-byte big-endian X coordinate (no SHA-256, no prefix/suffix)
     val keyAgreement = KeyAgreement.getInstance("ECDH")
     keyAgreement.init(ephemeralKeyPair.private)
     keyAgreement.doPhase(recipientPublicKey, true)
     val sharedSecret = keyAgreement.generateSecret()
+    require(sharedSecret.size == S1WireContract.ECDH_SHARED_SECRET_BYTES) {
+      "ECDH shared secret harus 32 byte (ditemukan ${sharedSecret.size} byte)."
+    }
 
-    // 3. Random salt & HKDF-SHA256 -> 32-byte AES-256 key
+    // 3. Random 16-byte raw salt & HKDF-SHA256 -> 32-byte AES-256 key
     val salt = ByteArray(S1WireContract.HKDF_SALT_BYTES)
     secureRandom.nextBytes(salt)
     val aesKeyBytes =
       hkdfSha256(
         ikm = sharedSecret,
         salt = salt,
-        info = S1WireContract.HKDF_INFO_STRING.toByteArray(Charsets.UTF_8),
+        info = S1WireContract.buildHkdfInfo(cleanKeyId),
         outputLength = AES_KEY_BYTES,
       )
 
-    // 4. Random GCM nonce + AES-256-GCM with authenticated header AAD
+    // 4. Random 12-byte raw nonce + AES-256-GCM (128-bit tag, ciphertext || tag16)
+    // AAD = UTF-8("S1.<KEY_ID>.<EPHEMERAL_PUBLIC_KEY>.<SALT>"), without nonce
     val nonce = ByteArray(S1WireContract.GCM_NONCE_BYTES)
     secureRandom.nextBytes(nonce)
 
     val saltB64u = Snx1CryptoEngine.encodeBase64UrlNoPad(salt)
     val nonceB64u = Snx1CryptoEngine.encodeBase64UrlNoPad(nonce)
-    val aad = S1WireContract.buildHeaderAad(keyId, ephemeralPubB64u, saltB64u, nonceB64u)
+    val aad = S1WireContract.buildHeaderAad(cleanKeyId, ephemeralPubB64u, saltB64u)
 
     val plaintext = S1WireContract.serializePlaintext(examUrl, exitCode)
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -107,10 +113,9 @@ object S1CryptoEngine {
     sharedSecret.fill(0)
     aesKeyBytes.fill(0)
 
-    // TODO(S1-SYNC): Pastikan urutan field ini sama persis dengan S1Crypto.kt & QrExamParser.kt siswa.
     return listOf(
       S1WireContract.VERSION_PREFIX,
-      keyId,
+      cleanKeyId,
       ephemeralPubB64u,
       saltB64u,
       nonceB64u,
@@ -133,7 +138,7 @@ object S1CryptoEngine {
         ephemPub[0] == 0x04.toByte() &&
         salt.size == S1WireContract.HKDF_SALT_BYTES &&
         nonce.size == S1WireContract.GCM_NONCE_BYTES &&
-        cipherWithTag.size > S1WireContract.GCM_TAG_BITS / 8
+        cipherWithTag.size > S1WireContract.GCM_TAG_BYTES
     } catch (_: Exception) {
       false
     }
@@ -158,16 +163,21 @@ object S1CryptoEngine {
     var previousT = ByteArray(0)
     var offset = 0
 
-    for (counter in 1..blocks) {
-      val expandMac = Mac.getInstance(HMAC_SHA256)
-      expandMac.init(SecretKeySpec(prk, HMAC_SHA256))
-      expandMac.update(previousT)
-      expandMac.update(info)
-      expandMac.update(counter.toByte())
-      previousT = expandMac.doFinal()
-      val copyLen = minOf(hashLen, outputLength - offset)
-      System.arraycopy(previousT, 0, okm, offset, copyLen)
-      offset += copyLen
+    try {
+      for (counter in 1..blocks) {
+        val expandMac = Mac.getInstance(HMAC_SHA256)
+        expandMac.init(SecretKeySpec(prk, HMAC_SHA256))
+        expandMac.update(previousT)
+        expandMac.update(info)
+        expandMac.update(counter.toByte())
+        previousT = expandMac.doFinal()
+        val copyLen = minOf(hashLen, outputLength - offset)
+        System.arraycopy(previousT, 0, okm, offset, copyLen)
+        offset += copyLen
+      }
+    } finally {
+      prk.fill(0)
+      previousT.fill(0)
     }
     return okm
   }

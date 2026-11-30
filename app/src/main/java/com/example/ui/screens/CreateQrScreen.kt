@@ -306,7 +306,7 @@ fun CreateQrScreen(
                       if (state.s1ContractVerified) {
                         "ECDH P-256 + HKDF-SHA256 + AES-256-GCM aktif otomatis (Key ID: ${state.s1KeyId})."
                       } else {
-                        "Public Key A1 (ECDH P-256) terpasang otomatis. Pastikan parameter wire S1 (salt, info, AAD, urutan field) telah dicocokkan dengan kode S1Crypto.kt & QrExamParser.kt di proyek SnipExam siswa sebelum ujian."
+                        "Public Key A1 (ECDH P-256 + HKDF-SHA256 + AES-256-GCM) aktif otomatis. Parameter S1 (info SNIPEXAM-S1-AES256GCM|A1 & AAD 4 segmen tanpa nonce) sudah diselaraskan; pastikan uji pindai langsung di SnipExam siswa."
                       },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (state.s1ContractVerified) SuccessGreen else OnGoldContainer,

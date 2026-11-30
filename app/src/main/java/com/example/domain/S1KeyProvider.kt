@@ -4,6 +4,7 @@ import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
 import java.security.spec.ECPoint
@@ -21,6 +22,10 @@ object S1KeyProvider {
   const val PUBLIC_KEY_POINT_B64U =
     "BLOJcJ4MAoSf5oz-EtHbOgrGXmJK6pJ8CiMEmot_R_MNrxQq4M-M_zChcpRftg4T31EPxp-QVUlz8w2hzexagKU"
 
+  // Expected SHA-256 hex fingerprint of X.509 SPKI DER encoding of Public Key A1.
+  const val EXPECTED_SPKI_SHA256_FINGERPRINT =
+    "7a02f907a5185b7b6f15ec27f78d79227b194f2a83c0c3aa6ddec0a81b0ed23e"
+
   private const val UNCOMPRESSED_POINT_BYTES = 65
   private const val COORDINATE_BYTES = 32
   private const val UNCOMPRESSED_PREFIX: Byte = 0x04
@@ -31,7 +36,19 @@ object S1KeyProvider {
     params.getParameterSpec(ECParameterSpec::class.java)
   }
 
-  fun loadPinnedPublicKey(): ECPublicKey = decodeUncompressedP256Point(PUBLIC_KEY_POINT_B64U)
+  private val pinnedPublicKey: ECPublicKey by lazy {
+    val key = decodeUncompressedP256Point(PUBLIC_KEY_POINT_B64U)
+    val actualFingerprint = computeSpkiSha256Fingerprint(key)
+    check(actualFingerprint == EXPECTED_SPKI_SHA256_FINGERPRINT) {
+      "Fingerprint SPKI SHA-256 Public Key A1 tidak cocok: $actualFingerprint"
+    }
+    key
+  }
+
+  fun loadPinnedPublicKey(): ECPublicKey = pinnedPublicKey
+
+  fun computeSpkiSha256Fingerprint(publicKey: ECPublicKey): String =
+    Snx1CryptoEngine.sha256Hex(publicKey.encoded)
 
   fun decodeUncompressedP256Point(base64UrlNoPad: String): ECPublicKey {
     val rawPoint = Snx1CryptoEngine.decodeBase64UrlNoPad(base64UrlNoPad)
@@ -42,9 +59,11 @@ object S1KeyProvider {
       "Format point ECDH P-256 harus uncompressed (awalan 0x04)."
     }
 
-    val xBytes = rawPoint.copyOfRange(1, 1 + COORDINATE_BYTES)
-    val yBytes = rawPoint.copyOfRange(1 + COORDINATE_BYTES, UNCOMPRESSED_POINT_BYTES)
-    val point = ECPoint(BigInteger(1, xBytes), BigInteger(1, yBytes))
+    val x = BigInteger(1, rawPoint.copyOfRange(1, 1 + COORDINATE_BYTES))
+    val y = BigInteger(1, rawPoint.copyOfRange(1 + COORDINATE_BYTES, UNCOMPRESSED_POINT_BYTES))
+    validatePointOnP256Curve(x, y)
+
+    val point = ECPoint(x, y)
     val keySpec = ECPublicKeySpec(point, ecParameterSpec)
     return KeyFactory.getInstance("EC").generatePublic(keySpec) as ECPublicKey
   }
@@ -58,7 +77,24 @@ object S1KeyProvider {
     return Snx1CryptoEngine.encodeBase64UrlNoPad(out)
   }
 
+  private fun validatePointOnP256Curve(x: BigInteger, y: BigInteger) {
+    val curve = ecParameterSpec.curve
+    val field = curve.field as ECFieldFp
+    val p = field.p
+    require(x.signum() >= 0 && x < p && y.signum() >= 0 && y < p) {
+      "Koordinat titik ECDH P-256 berada di luar field kurva."
+    }
+    val lhs = y.modPow(BigInteger.valueOf(2), p)
+    val rhs =
+      x.modPow(BigInteger.valueOf(3), p)
+        .add(curve.a.multiply(x))
+        .add(curve.b)
+        .mod(p)
+    require(lhs == rhs) { "Titik ECDH tidak berada pada kurva secp256r1 (P-256)." }
+  }
+
   private fun copyUnsignedFixed32(value: BigInteger, dest: ByteArray, destOffset: Int) {
+    require(value.signum() >= 0) { "Koordinat titik ECDH tidak boleh negatif." }
     val raw = value.toByteArray()
     val srcOffset = if (raw.size > COORDINATE_BYTES && raw[0] == 0.toByte()) 1 else 0
     val len = minOf(COORDINATE_BYTES, raw.size - srcOffset)

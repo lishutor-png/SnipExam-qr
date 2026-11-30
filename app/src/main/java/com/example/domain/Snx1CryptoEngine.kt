@@ -193,8 +193,10 @@ object Snx1CryptoEngine {
     }
   }
 
-  fun sha256Hex(rawPayload: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(rawPayload.toByteArray(Charsets.UTF_8))
+  fun sha256Hex(rawPayload: String): String = sha256Hex(rawPayload.toByteArray(Charsets.UTF_8))
+
+  fun sha256Hex(data: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(data)
     val hex = StringBuilder(digest.size * 2)
     for (b in digest) {
       val v = b.toInt() and 0xFF

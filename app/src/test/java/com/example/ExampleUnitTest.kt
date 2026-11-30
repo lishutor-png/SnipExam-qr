@@ -122,11 +122,11 @@ class ExampleUnitTest {
       S1CryptoEngine.hkdfSha256(
         ikm = sharedSecret,
         salt = salt,
-        info = S1WireContract.HKDF_INFO_STRING.toByteArray(Charsets.UTF_8),
+        info = S1WireContract.buildHkdfInfo(parts[1]),
         outputLength = 32,
       )
 
-    val aad = S1WireContract.buildHeaderAad(parts[1], parts[2], parts[3], parts[4])
+    val aad = S1WireContract.buildHeaderAad(parts[1], parts[2], parts[3])
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(
       Cipher.DECRYPT_MODE,
