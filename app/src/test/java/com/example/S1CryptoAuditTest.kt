@@ -94,7 +94,8 @@ class S1CryptoAuditTest {
     assertEquals(0x04.toByte(), ephemBytes[0])
     assertEquals(16, saltBytes.size)
     assertEquals(12, nonceBytes.size)
-    val expectedPlaintextLen = "$url|EG|$exitCode".toByteArray(Charsets.UTF_8).size
+    val expectedPlaintextLen =
+      "{\"v\":1,\"u\":\"$url\",\"c\":\"$exitCode\"}".toByteArray(Charsets.UTF_8).size
     assertEquals(expectedPlaintextLen + 16, cipherAndTag.size)
   }
 
@@ -235,7 +236,7 @@ class S1CryptoAuditTest {
     gcm.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, nonce))
     gcm.updateAAD(expectedAadBytes)
     val plaintext = String(gcm.doFinal(cipherAndTag), Charsets.UTF_8)
-    assertEquals("$url|EG|$exitCode", plaintext)
+    assertEquals("{\"v\":1,\"u\":\"$url\",\"c\":\"$exitCode\"}", plaintext)
 
     // Fails with AEADBadTagException if nonce is wrongly appended to AAD (previous bug)
     val wrongAadWithNonce = "$expectedAadStr.${parts[4]}".toByteArray(Charsets.UTF_8)
@@ -258,7 +259,7 @@ class S1CryptoAuditTest {
         .generateKeyPair()
     val url = "https://docs.google.com/forms/d/e/1FAIpQLSfTagOrderTest/viewform"
     val exitCode = "007123"
-    val expectedPlaintext = "$url|EG|$exitCode"
+    val expectedPlaintext = "{\"v\":1,\"u\":\"$url\",\"c\":\"$exitCode\"}"
     val expectedPlaintextBytes = expectedPlaintext.toByteArray(Charsets.UTF_8)
 
     val envelope =
@@ -345,7 +346,8 @@ class S1CryptoAuditTest {
     val saltBytes = urlDecoder.decode(parts[3])
     val nonceBytes = urlDecoder.decode(parts[4])
     val cipherAndTagBytes = urlDecoder.decode(parts[5])
-    val plaintextLen = SnipExamPayload.buildPayload(googleFormsUrl, exitCode).toByteArray(Charsets.UTF_8).size
+    val plaintextLen =
+      "{\"v\":1,\"u\":\"$googleFormsUrl\",\"c\":\"$exitCode\"}".toByteArray(Charsets.UTF_8).size
 
     assertEquals(65, ephemBytes.size)
     assertEquals(16, saltBytes.size)
@@ -361,6 +363,174 @@ class S1CryptoAuditTest {
     println("  nonceBytes=${nonceBytes.size}")
     println("  ciphertextWithTagBytes=${cipherAndTagBytes.size}")
     println("  samplePayload=$sampleEnvelope")
+  }
+
+  @Test
+  fun test8_decryptedPlaintextJsonHasExactKeysTypesAndPreservesLeadingZeros() {
+    val recipientKp =
+      KeyPairGenerator.getInstance("EC")
+        .apply { initialize(S1KeyProvider.ecParameterSpec) }
+        .generateKeyPair()
+    val url = "https://docs.google.com/forms/d/e/1FAIpQLSfJsonSchemaAudit/viewform?usp=sf_link"
+    val exitCode = "007123"
+
+    val envelope =
+      S1CryptoEngine.encryptPayload(
+        examUrl = url,
+        exitCode = exitCode,
+        recipientPublicKey = recipientKp.public as ECPublicKey,
+        keyId = "A1",
+      )
+    val parts = envelope.split('.')
+    assertEquals(6, parts.size)
+
+    val ephemBytes = urlDecoder.decode(parts[2])
+    val ephemPub =
+      KeyFactory.getInstance("EC").generatePublic(
+        ECPublicKeySpec(
+          ECPoint(
+            BigInteger(1, ephemBytes.copyOfRange(1, 33)),
+            BigInteger(1, ephemBytes.copyOfRange(33, 65)),
+          ),
+          S1KeyProvider.ecParameterSpec,
+        )
+      )
+    val salt = urlDecoder.decode(parts[3])
+    val nonce = urlDecoder.decode(parts[4])
+    val cipherAndTag = urlDecoder.decode(parts[5])
+
+    val ka = KeyAgreement.getInstance("ECDH")
+    ka.init(recipientKp.private)
+    ka.doPhase(ephemPub, true)
+    val aesKey =
+      independentRfc5869HkdfSha256(
+        ikm = ka.generateSecret(),
+        salt = salt,
+        info = "SNIPEXAM-S1-AES256GCM|A1".toByteArray(Charsets.UTF_8),
+        outputLength = 32,
+      )
+
+    val gcm = Cipher.getInstance("AES/GCM/NoPadding")
+    gcm.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, nonce))
+    gcm.updateAAD("S1.${parts[1]}.${parts[2]}.${parts[3]}".toByteArray(Charsets.UTF_8))
+    val decryptedBytes = gcm.doFinal(cipherAndTag)
+    val plaintext = String(decryptedBytes, Charsets.UTF_8)
+
+    // Verify flat JSON object with exact keys ("v", "u", "c") and strict JSON value types
+    val parsedFields = parseStrictFlatJsonObject(plaintext)
+    assertEquals(setOf("v", "u", "c"), parsedFields.keys)
+    assertFalse(parsedFields.containsKey("version"))
+    assertFalse(parsedFields.containsKey("url"))
+    assertFalse(parsedFields.containsKey("exitCode"))
+
+    val vToken = parsedFields["v"]
+    val uToken = parsedFields["u"]
+    val cToken = parsedFields["c"]
+
+    assertTrue("Property 'v' must be JSON integer, not string", vToken is JsonValue.IntNumber)
+    assertEquals(1, (vToken as JsonValue.IntNumber).value)
+
+    assertTrue("Property 'u' must be JSON string", uToken is JsonValue.Str)
+    assertEquals(url, (uToken as JsonValue.Str).value)
+
+    assertTrue(
+      "Property 'c' must be JSON string (not integer) to preserve leading zeros",
+      cToken is JsonValue.Str,
+    )
+    assertEquals("007123", (cToken as JsonValue.Str).value)
+    assertEquals(6, cToken.value.length)
+  }
+
+  private sealed interface JsonValue {
+    data class IntNumber(val value: Int) : JsonValue
+
+    data class Str(val value: String) : JsonValue
+
+    data object Other : JsonValue
+  }
+
+  private fun parseStrictFlatJsonObject(json: String): Map<String, JsonValue> {
+    var i = 0
+    fun skipWs() {
+      while (i < json.length && json[i].isWhitespace()) i++
+    }
+    fun readString(): String {
+      assertEquals('"', json[i++])
+      val sb = StringBuilder()
+      while (i < json.length) {
+        val ch = json[i++]
+        if (ch == '"') return sb.toString()
+        if (ch == '\\') {
+          val esc = json[i++]
+          when (esc) {
+            '"', '\\', '/' -> sb.append(esc)
+            'b' -> sb.append('\b')
+            'f' -> sb.append('\u000C')
+            'n' -> sb.append('\n')
+            'r' -> sb.append('\r')
+            't' -> sb.append('\t')
+            'u' -> {
+              val hex = json.substring(i, i + 4)
+              i += 4
+              sb.append(hex.toInt(16).toChar())
+            }
+            else -> fail("Invalid JSON escape: \\$esc")
+          }
+        } else {
+          sb.append(ch)
+        }
+      }
+      fail("Unterminated JSON string")
+      error("unreachable")
+    }
+    fun readValue(): JsonValue {
+      skipWs()
+      val ch = json[i]
+      return when {
+        ch == '"' -> JsonValue.Str(readString())
+        ch == '-' || ch in '0'..'9' -> {
+          val start = i
+          if (json[i] == '-') i++
+          while (i < json.length && json[i] in '0'..'9') i++
+          if (i < json.length && (json[i] == '.' || json[i] == 'e' || json[i] == 'E')) {
+            fail("Expected integer for JSON field, found non-integer number")
+          }
+          JsonValue.IntNumber(json.substring(start, i).toInt())
+        }
+        else -> {
+          fail("Unexpected nested object/array/literal at index $i")
+          JsonValue.Other
+        }
+      }
+    }
+
+    skipWs()
+    assertEquals('{', json[i++])
+    val result = linkedMapOf<String, JsonValue>()
+    skipWs()
+    if (i < json.length && json[i] == '}') {
+      i++
+      skipWs()
+      assertEquals(json.length, i)
+      return result
+    }
+    while (true) {
+      skipWs()
+      val key = readString()
+      assertFalse("Duplicate JSON key: $key", result.containsKey(key))
+      skipWs()
+      assertEquals(':', json[i++])
+      result[key] = readValue()
+      skipWs()
+      when (json[i++]) {
+        ',' -> continue
+        '}' -> break
+        else -> fail("Expected ',' or '}' in JSON object")
+      }
+    }
+    skipWs()
+    assertEquals(json.length, i)
+    return result
   }
 
   private fun independentRfc5869HkdfSha256(

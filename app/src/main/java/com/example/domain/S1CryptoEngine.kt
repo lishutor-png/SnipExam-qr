@@ -37,8 +37,56 @@ object S1WireContract {
     "$VERSION_PREFIX$FIELD_SEPARATOR$keyId$FIELD_SEPARATOR$ephemeralPubB64u$FIELD_SEPARATOR$saltB64u"
       .toByteArray(Charsets.UTF_8)
 
-  fun serializePlaintext(examUrl: String, exitCode: String): String =
-    SnipExamPayload.buildPayload(examUrl, exitCode)
+  const val PLAINTEXT_JSON_VERSION = 1
+
+  /**
+   * Format plaintext wajib S1:
+   * {"v":1,"u":"<URL_UJIAN>","c":"<KODE_KELUAR>"}
+   * - `v`: integer 1
+   * - `u`: String URL HTTPS tervalidasi
+   * - `c`: String kode keluar (angka nol di depan dipertahankan)
+   */
+  fun serializePlaintext(examUrl: String, exitCode: String): String {
+    val urlCheck = SnipExamPayload.validateExamUrl(examUrl)
+    require(urlCheck is UrlValidationResult.Valid) {
+      (urlCheck as? UrlValidationResult.Invalid)?.message ?: "URL ujian tidak valid."
+    }
+    val codeCheck = SnipExamPayload.validateExitCode(exitCode, MIN_EXIT_CODE_LENGTH)
+    require(codeCheck is ExitCodeValidationResult.Valid) {
+      (codeCheck as? ExitCodeValidationResult.Invalid)?.message ?: "Kode keluar tidak valid."
+    }
+    return buildString {
+      append("{\"v\":")
+      append(PLAINTEXT_JSON_VERSION)
+      append(",\"u\":\"")
+      appendJsonEscaped(urlCheck.normalizedUrl, this)
+      append("\",\"c\":\"")
+      appendJsonEscaped(codeCheck.code, this)
+      append("\"}")
+    }
+  }
+
+  private fun appendJsonEscaped(value: String, out: StringBuilder) {
+    for (ch in value) {
+      when (ch) {
+        '"' -> out.append("\\\"")
+        '\\' -> out.append("\\\\")
+        '\b' -> out.append("\\b")
+        '\u000C' -> out.append("\\f")
+        '\n' -> out.append("\\n")
+        '\r' -> out.append("\\r")
+        '\t' -> out.append("\\t")
+        else -> {
+          if (ch.code < 0x20) {
+            out.append("\\u")
+            out.append(ch.code.toString(16).padStart(4, '0'))
+          } else {
+            out.append(ch)
+          }
+        }
+      }
+    }
+  }
 
   // Tetap false sampai QR hasil generator terkonfirmasi lolos dekripsi langsung oleh proyek SnipExam siswa.
   const val IS_STUDENT_CONTRACT_VERIFIED = false

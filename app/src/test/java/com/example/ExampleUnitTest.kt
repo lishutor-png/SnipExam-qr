@@ -136,10 +136,7 @@ class ExampleUnitTest {
     cipher.updateAAD(aad)
     val plaintext = String(cipher.doFinal(cipherAndTag), Charsets.UTF_8)
 
-    assertEquals("$url|EG|$exitCode", plaintext)
-    val parsed = SnipExamPayload.parseScannedPayload(plaintext)
-    assertTrue(parsed is QrScanParseResult.Valid)
-    assertEquals("004921", (parsed as QrScanParseResult.Valid).exitCode)
+    assertEquals("{\"v\":1,\"u\":\"$url\",\"c\":\"$exitCode\"}", plaintext)
   }
 
   @Test
