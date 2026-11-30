@@ -27,11 +27,32 @@ class QrExportRepository(
     private const val SHARED_CACHE_DIR = "shared_qr"
   }
 
-  suspend fun buildNextFileName(timestampMillis: Long = System.currentTimeMillis()): String {
+  suspend fun buildNextFileName(
+    subject: String = "",
+    className: String = "",
+    timestampMillis: Long = System.currentTimeMillis(),
+  ): String {
     val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMillis))
     val seq = preferencesRepository.nextDailySequence(dateStr)
     val seqPadded = seq.toString().padStart(2, '0')
-    return "SnipExam_QR_${dateStr}_$seqPadded.png"
+    val cleanSubject = sanitizeFileToken(subject, 24)
+    val cleanClass = sanitizeFileToken(className, 16)
+    val labelSegment =
+      listOf(cleanSubject, cleanClass).filter { it.isNotEmpty() }.joinToString("_")
+    return if (labelSegment.isNotEmpty()) {
+      "SnipExam_${labelSegment}_${dateStr}_$seqPadded.png"
+    } else {
+      "SnipExam_QR_${dateStr}_$seqPadded.png"
+    }
+  }
+
+  private fun sanitizeFileToken(raw: String, maxLen: Int): String {
+    val cleaned =
+      raw
+        .trim()
+        .replace(Regex("[^A-Za-z0-9\\-_]+"), "-")
+        .trim('-', '_')
+    return if (cleaned.length > maxLen) cleaned.take(maxLen).trimEnd('-', '_') else cleaned
   }
 
   suspend fun saveQrPngToGallery(bitmap: Bitmap, fileName: String): Result<Uri> =

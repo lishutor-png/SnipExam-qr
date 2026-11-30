@@ -251,7 +251,7 @@ fun HistoryScreen(
           Spacer(modifier = Modifier.height(8.dp))
           Text(
             text =
-              "Riwayat hanya mencatat waktu, nama file, platform ujian, dan lokasi gambar tanpa menyimpan link ujian atau kode keluar.",
+              "Riwayat hanya mencatat mata pelajaran, kelas, waktu, nama file, platform ujian, dan lokasi gambar tanpa menyimpan link ujian atau kode keluar.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -345,10 +345,29 @@ private fun HistoryEntryCard(
         }
       }
 
+      if (entity.subject.isNotBlank() || entity.className.isNotBlank()) {
+        val headerLine =
+          listOf(entity.subject, entity.className).filter { it.isNotBlank() }.joinToString(" • ")
+        Text(
+          text = headerLine,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+      }
+
       Text(
         text = entity.fileName,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
+        style =
+          if (entity.subject.isNotBlank()) MaterialTheme.typography.bodyMedium
+          else MaterialTheme.typography.titleMedium,
+        fontWeight = if (entity.subject.isNotBlank()) FontWeight.Medium else FontWeight.Bold,
+        color =
+          if (entity.subject.isNotBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+          else MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )

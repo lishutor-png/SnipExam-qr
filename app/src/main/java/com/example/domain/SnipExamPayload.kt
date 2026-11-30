@@ -32,7 +32,31 @@ sealed interface QrScanParseResult {
   data class IncompleteOrInvalid(val message: String) : QrScanParseResult
 }
 
+sealed interface TextFieldValidationResult {
+  data class Valid(val value: String) : TextFieldValidationResult
+
+  data class Invalid(val message: String) : TextFieldValidationResult
+}
+
 object SnipExamPayload {
+
+  fun validateSubject(rawInput: String): TextFieldValidationResult {
+    val trimmed = rawInput.trim()
+    return if (trimmed.isEmpty()) {
+      TextFieldValidationResult.Invalid("Mata pelajaran wajib diisi.")
+    } else {
+      TextFieldValidationResult.Valid(trimmed)
+    }
+  }
+
+  fun validateClassName(rawInput: String): TextFieldValidationResult {
+    val trimmed = rawInput.trim()
+    return if (trimmed.isEmpty()) {
+      TextFieldValidationResult.Invalid("Kelas wajib diisi.")
+    } else {
+      TextFieldValidationResult.Valid(trimmed)
+    }
+  }
 
   fun validateExamUrl(rawInput: String): UrlValidationResult {
     val trimmed = rawInput.trim()

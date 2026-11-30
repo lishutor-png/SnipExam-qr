@@ -213,7 +213,7 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                  text = "Input link Forms & kode keluar ujian",
+                  text = "Input mapel, kelas, link & kode keluar",
                   style = MaterialTheme.typography.bodyMedium,
                   color = PureWhite.copy(alpha = 0.9f),
                 )
@@ -274,7 +274,7 @@ fun HomeScreen(
               )
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = "Pindai QR untuk melihat kode keluar saja",
+                text = "Pindai QR untuk melihat info & kode keluar",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )

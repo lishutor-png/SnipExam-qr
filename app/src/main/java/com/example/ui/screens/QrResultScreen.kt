@@ -39,6 +39,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.ui.components.SnipExamTopBar
@@ -74,6 +76,9 @@ import com.example.ui.theme.SuccessGreenContainer
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberContainer
 import com.example.ui.viewmodel.QrResultUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -116,6 +121,16 @@ fun QrResultScreen(
     }
   }
 
+  val formattedDate =
+    remember(state.createdAtMillis) {
+      if (state.createdAtMillis > 0L) {
+        SimpleDateFormat("dd MMMM yyyy • HH:mm", Locale.forLanguageTag("id-ID"))
+          .format(Date(state.createdAtMillis))
+      } else {
+        ""
+      }
+    }
+
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
     contentWindowInsets = WindowInsets.safeDrawing,
@@ -139,7 +154,6 @@ fun QrResultScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        // Status Banner (verified vs warning if logo obscured code)
         if (state.isVerified) {
           Surface(
             shape = RoundedCornerShape(14.dp),
@@ -163,7 +177,7 @@ fun QrResultScreen(
               Text(
                 text =
                   if (labelDetails.isNotBlank()) {
-                    "QR berhasil dibuat & terverifikasi • $labelDetails"
+                    "QR terverifikasi • $labelDetails"
                   } else {
                     "QR berhasil dibuat & terverifikasi"
                   },
@@ -219,7 +233,7 @@ fun QrResultScreen(
           }
         }
 
-        // Large Crisp QR Preview Card (NEVER shows full payload text)
+        // Printable-Style QR Preview Card: QR + Subject + Class + Date (NEVER URL or Exit Code)
         Surface(
           shape = RoundedCornerShape(22.dp),
           color = PureWhite,
@@ -227,9 +241,9 @@ fun QrResultScreen(
           tonalElevation = 2.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Box(
+          Column(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
-            contentAlignment = Alignment.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
           ) {
             val bitmap = state.previewBitmap
             if (bitmap != null) {
@@ -247,10 +261,46 @@ fun QrResultScreen(
             } else {
               CircularProgressIndicator(modifier = Modifier.padding(48.dp))
             }
+
+            if (state.subject.isNotBlank() || state.className.isNotBlank()) {
+              Spacer(modifier = Modifier.height(12.dp))
+              HorizontalDivider(color = SoftGrayBorder)
+              Spacer(modifier = Modifier.height(12.dp))
+              if (state.subject.isNotBlank()) {
+                Text(
+                  text = state.subject,
+                  style = MaterialTheme.typography.titleLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.testTag("result_subject_text"),
+                )
+              }
+              if (state.className.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = state.className,
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = RoyalBlue,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.testTag("result_class_text"),
+                )
+              }
+              if (formattedDate.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text = formattedDate,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                )
+              }
+            }
           }
         }
 
-        // Immediate Primary Actions: Save & Share right below QR (1 tap without scrolling)
+        // Primary Actions: Save & Share
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -289,7 +339,7 @@ fun QrResultScreen(
               Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(20.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = if (state.savedToGallery) "Simpan Ulang" else "Simpan Galeri",
+                text = if (state.savedToGallery) "Simpan Ulang" else "Simpan ke Galeri",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
               )
@@ -306,7 +356,7 @@ fun QrResultScreen(
             Icon(Icons.Filled.Share, contentDescription = null, tint = RoyalBlue, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Bagikan",
+              text = "Bagikan QR",
               style = MaterialTheme.typography.labelLarge,
               color = RoyalBlue,
               fontWeight = FontWeight.Bold,
@@ -322,7 +372,7 @@ fun QrResultScreen(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text(
-              text = "Tersimpan di Pictures/SnipExam QR/$savedName",
+              text = "Tersimpan di Pictures/SnipExam QR/$savedName (termasuk label Mata Pelajaran & Kelas)",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.padding(12.dp),
@@ -330,7 +380,7 @@ fun QrResultScreen(
           }
         }
 
-        // Combined Compact Export & Logo Options Card
+        // Export & Logo Options Card
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = PureWhite,
@@ -378,7 +428,7 @@ fun QrResultScreen(
 
             Column {
               Text(
-                text = "Resolusi PNG (Cetak / Proyektor)",
+                text = "Resolusi PNG Cetak (Minimal 2048 px)",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
               )

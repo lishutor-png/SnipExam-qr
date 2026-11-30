@@ -503,7 +503,7 @@ private fun CameraQrScannerContent(
         color = Color.Black.copy(alpha = 0.72f),
       ) {
         Text(
-          text = "Arahkan kamera ke QR Code SnipExam.\nHanya Kode Keluar Ujian yang ditampilkan.",
+          text = "Arahkan kamera ke QR Code SnipExam.\nMenampilkan mapel, kelas, link & kode keluar.",
           style = MaterialTheme.typography.bodyMedium,
           color = PureWhite,
           textAlign = TextAlign.Center,

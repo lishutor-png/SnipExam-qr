@@ -30,8 +30,16 @@ class LogoStorageRepository(private val context: Context) {
     private const val LOGO_DIR_NAME = "logos"
     private const val LOGO_FILE_NAME = "institution_logo.png"
     private const val MAX_LOGO_DIMENSION_PX = 1024
+    private const val MAX_INPUT_FILE_BYTES = 25L * 1024L * 1024L // 25 MB safety limit
     private val SUPPORTED_MIME_TYPES =
-      setOf("image/png", "image/jpeg", "image/jpg", "image/webp")
+      setOf(
+        "image/png",
+        "image/x-png",
+        "image/jpeg",
+        "image/jpg",
+        "image/pjpeg",
+        "image/webp",
+      )
   }
 
   private val logoDir: File
@@ -65,73 +73,124 @@ class LogoStorageRepository(private val context: Context) {
     withContext(Dispatchers.IO) {
       val file = logoFile
       if (!file.exists() || file.length() <= 0L) return@withContext null
-      BitmapFactory.decodeFile(file.absolutePath)
+      val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+      BitmapFactory.decodeFile(file.absolutePath, opts)
     }
 
   suspend fun decodeImageForPreview(uri: Uri): Result<Bitmap> =
     withContext(Dispatchers.IO) {
       runCatching {
         val resolver = context.contentResolver
-        val reportedMime = resolver.getType(uri)?.lowercase()
-        if (reportedMime != null && reportedMime !in SUPPORTED_MIME_TYPES) {
+        val reportedMime =
+          resolver.getType(uri)?.substringBefore(';')?.trim()?.lowercase()
+        if (
+          reportedMime != null &&
+          reportedMime != "application/octet-stream" &&
+          reportedMime !in SUPPORTED_MIME_TYPES
+        ) {
           throw IllegalArgumentException(
-            "Format gambar tidak didukung. Gunakan JPG, JPEG, PNG, atau WebP."
+            "Format gambar tidak didukung ($reportedMime). Gunakan JPG, JPEG, PNG, atau WebP."
           )
         }
 
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
-          BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IllegalStateException("Tidak dapat membuka gambar yang dipilih.")
-
-        val detectedMime = bounds.outMimeType?.lowercase()
-        if (detectedMime != null && detectedMime !in SUPPORTED_MIME_TYPES) {
-          throw IllegalArgumentException(
-            "Format gambar tidak didukung. Gunakan JPG, JPEG, PNG, atau WebP."
-          )
-        }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-          throw IllegalArgumentException("Berkas gambar tidak valid atau rusak.")
-        }
-
-        val decoded =
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val source = ImageDecoder.createSource(resolver, uri)
-            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-              decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-              val maxDim = max(info.size.width, info.size.height)
-              if (maxDim > MAX_LOGO_DIMENSION_PX) {
-                val scale = MAX_LOGO_DIMENSION_PX.toFloat() / maxDim.toFloat()
-                decoder.setTargetSize(
-                  (info.size.width * scale).roundToInt().coerceAtLeast(1),
-                  (info.size.height * scale).roundToInt().coerceAtLeast(1),
-                )
+        // Copy picked content URI stream once to a temp cache file via ContentResolver
+        // so single-read cloud/gallery URIs and bounds checks work reliably without path guessing.
+        val tempFile = File.createTempFile("logo_pick_", ".tmp", context.cacheDir)
+        try {
+          val copiedBytes =
+            resolver.openInputStream(uri)?.use { input ->
+              FileOutputStream(tempFile).use { output ->
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                  val read = input.read(buffer)
+                  if (read < 0) break
+                  total += read
+                  if (total > MAX_INPUT_FILE_BYTES) {
+                    throw IllegalArgumentException(
+                      "Ukuran file gambar terlalu besar (maksimal 25 MB)."
+                    )
+                  }
+                  output.write(buffer, 0, read)
+                }
+                output.flush()
+                total
               }
-            }
-          } else {
-            val sampleSize =
-              calculateInSampleSize(
-                bounds.outWidth,
-                bounds.outHeight,
-                MAX_LOGO_DIMENSION_PX,
-                MAX_LOGO_DIMENSION_PX,
-              )
-            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val raw =
-              resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, opts)
-              } ?: throw IllegalStateException("Gagal membaca gambar.")
-            scaleDownIfNeeded(raw, MAX_LOGO_DIMENSION_PX)
+            } ?: throw IllegalStateException("Tidak dapat membuka aliran file gambar dari galeri.")
+
+          if (copiedBytes <= 0L || tempFile.length() <= 0L) {
+            throw IllegalArgumentException("File gambar kosong dan tidak dapat digunakan.")
           }
 
-        decoded
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
+
+          val detectedMime = bounds.outMimeType?.lowercase()
+          if (detectedMime != null && detectedMime !in SUPPORTED_MIME_TYPES) {
+            throw IllegalArgumentException(
+              "Format gambar tidak didukung. Pilih file JPG, JPEG, PNG, atau WebP."
+            )
+          }
+          if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalArgumentException(
+              "File gambar rusak atau bukan gambar JPG/PNG/WebP yang valid."
+            )
+          }
+
+          val decoded =
+            try {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val source = ImageDecoder.createSource(tempFile)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                  decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                  decoder.isMutableRequired = false
+                  val maxDim = max(info.size.width, info.size.height)
+                  if (maxDim > MAX_LOGO_DIMENSION_PX) {
+                    val scale = MAX_LOGO_DIMENSION_PX.toFloat() / maxDim.toFloat()
+                    decoder.setTargetSize(
+                      (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                      (info.size.height * scale).roundToInt().coerceAtLeast(1),
+                    )
+                  }
+                }
+              } else {
+                val sampleSize =
+                  calculateInSampleSize(
+                    bounds.outWidth,
+                    bounds.outHeight,
+                    MAX_LOGO_DIMENSION_PX,
+                    MAX_LOGO_DIMENSION_PX,
+                  )
+                val opts =
+                  BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                  }
+                val raw =
+                  BitmapFactory.decodeFile(tempFile.absolutePath, opts)
+                    ?: throw IllegalStateException("Gagal mendekode file gambar.")
+                scaleDownIfNeeded(raw, MAX_LOGO_DIMENSION_PX)
+              }
+            } catch (oom: OutOfMemoryError) {
+              throw IllegalArgumentException(
+                "Resolusi gambar terlalu besar untuk dimuat. Gunakan gambar berukuran lebih kecil.",
+                oom,
+              )
+            }
+
+          // Guarantee software ARGB_8888 config so Canvas.drawBitmap in QrCodeEngine never throws.
+          ensureSoftwareArgb8888(decoded)
+        } finally {
+          tempFile.delete()
+        }
       }
     }
 
   suspend fun saveLogoBitmap(bitmap: Bitmap): Result<SavedLogoInfo> =
     withContext(Dispatchers.IO) {
       runCatching {
-        val prepared = scaleDownIfNeeded(bitmap, MAX_LOGO_DIMENSION_PX)
+        val softwareBitmap = ensureSoftwareArgb8888(bitmap)
+        val prepared = scaleDownIfNeeded(softwareBitmap, MAX_LOGO_DIMENSION_PX)
         val tempFile = File(logoDir, "temp_logo.png")
         FileOutputStream(tempFile).use { out ->
           if (!prepared.compress(Bitmap.CompressFormat.PNG, 100, out)) {
@@ -162,6 +221,20 @@ class LogoStorageRepository(private val context: Context) {
       _logoInfo.value = null
       deleted
     }
+
+  private fun ensureSoftwareArgb8888(bitmap: Bitmap): Bitmap {
+    if (
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+      bitmap.config == Bitmap.Config.HARDWARE
+    ) {
+      return bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    }
+    return if (bitmap.config == null) {
+      bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    } else {
+      bitmap
+    }
+  }
 
   private fun calculateInSampleSize(
     width: Int,

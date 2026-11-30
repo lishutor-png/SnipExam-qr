@@ -31,6 +31,8 @@ class AppDatabase private constructor(context: Context) :
         $COL_ID INTEGER PRIMARY KEY AUTOINCREMENT,
         $COL_CREATED_AT INTEGER NOT NULL,
         $COL_FILE_NAME TEXT NOT NULL,
+        $COL_SUBJECT TEXT NOT NULL DEFAULT '',
+        $COL_CLASS_NAME TEXT NOT NULL DEFAULT '',
         $COL_PLATFORM_LABEL TEXT NOT NULL,
         $COL_SAVE_STATUS TEXT NOT NULL,
         $COL_IMAGE_URI TEXT,
@@ -61,10 +63,10 @@ class AppDatabase private constructor(context: Context) :
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
     if (oldVersion < 2) {
       createSnxScanTable(db)
-    } else {
-      db.execSQL("DROP TABLE IF EXISTS $TABLE_HISTORY")
-      db.execSQL("DROP TABLE IF EXISTS $TABLE_SNX_LOOKUP")
-      onCreate(db)
+    }
+    if (oldVersion < 3) {
+      db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN $COL_SUBJECT TEXT NOT NULL DEFAULT ''")
+      db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN $COL_CLASS_NAME TEXT NOT NULL DEFAULT ''")
     }
   }
 
@@ -90,6 +92,8 @@ class AppDatabase private constructor(context: Context) :
         ContentValues().apply {
           put(COL_CREATED_AT, item.createdAtMillis)
           put(COL_FILE_NAME, item.fileName)
+          put(COL_SUBJECT, item.subject)
+          put(COL_CLASS_NAME, item.className)
           put(COL_PLATFORM_LABEL, item.platformLabel)
           put(COL_SAVE_STATUS, item.saveStatus)
           put(COL_IMAGE_URI, item.imageUri)
@@ -137,7 +141,7 @@ class AppDatabase private constructor(context: Context) :
     }
   }
 
-  // --- Local SNX1 SHA-256 Lookup Storage (never exposed in History UI) ---
+  // --- Local SHA-256 Lookup Storage (encrypted via Android Keystore, never shown in History UI) ---
 
   suspend fun saveSnxScanRecord(record: SnxScanRecord) {
     withContext(Dispatchers.IO) {
@@ -199,6 +203,8 @@ class AppDatabase private constructor(context: Context) :
       val idxId = c.getColumnIndexOrThrow(COL_ID)
       val idxCreatedAt = c.getColumnIndexOrThrow(COL_CREATED_AT)
       val idxFileName = c.getColumnIndexOrThrow(COL_FILE_NAME)
+      val idxSubject = c.getColumnIndexOrThrow(COL_SUBJECT)
+      val idxClassName = c.getColumnIndexOrThrow(COL_CLASS_NAME)
       val idxPlatform = c.getColumnIndexOrThrow(COL_PLATFORM_LABEL)
       val idxStatus = c.getColumnIndexOrThrow(COL_SAVE_STATUS)
       val idxUri = c.getColumnIndexOrThrow(COL_IMAGE_URI)
@@ -211,6 +217,8 @@ class AppDatabase private constructor(context: Context) :
             id = c.getLong(idxId),
             createdAtMillis = c.getLong(idxCreatedAt),
             fileName = c.getString(idxFileName),
+            subject = c.getString(idxSubject),
+            className = c.getString(idxClassName),
             platformLabel = c.getString(idxPlatform),
             saveStatus = c.getString(idxStatus),
             imageUri = if (c.isNull(idxUri)) null else c.getString(idxUri),
@@ -225,13 +233,15 @@ class AppDatabase private constructor(context: Context) :
 
   companion object {
     private const val DATABASE_NAME = "snipexam_qr_history.db"
-    private const val DATABASE_VERSION = 2
+    private const val DATABASE_VERSION = 3
     private const val TABLE_HISTORY = "qr_history"
     private const val TABLE_SNX_LOOKUP = "snx_scan_records"
 
     private const val COL_ID = "id"
     private const val COL_CREATED_AT = "created_at_millis"
     private const val COL_FILE_NAME = "file_name"
+    private const val COL_SUBJECT = "subject"
+    private const val COL_CLASS_NAME = "class_name"
     private const val COL_PLATFORM_LABEL = "platform_label"
     private const val COL_SAVE_STATUS = "save_status"
     private const val COL_IMAGE_URI = "image_uri"

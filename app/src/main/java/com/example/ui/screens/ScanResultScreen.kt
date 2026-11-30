@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,13 +20,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -65,6 +69,9 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ScanResultScreen(
+  subject: String,
+  className: String,
+  examUrl: String?,
   exitCode: String,
   statusLabel: String,
   onNavigateHome: () -> Unit,
@@ -73,20 +80,28 @@ fun ScanResultScreen(
   val clipboardManager = LocalClipboardManager.current
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
-  var copiedRecently by remember { mutableStateOf(false) }
+  var copiedCodeRecently by remember { mutableStateOf(false) }
+  var copiedUrlRecently by remember { mutableStateOf(false) }
 
   BackHandler { onScanAnother() }
 
-  LaunchedEffect(copiedRecently) {
-    if (copiedRecently) {
+  LaunchedEffect(copiedCodeRecently) {
+    if (copiedCodeRecently) {
       delay(2000)
-      copiedRecently = false
+      copiedCodeRecently = false
+    }
+  }
+
+  LaunchedEffect(copiedUrlRecently) {
+    if (copiedUrlRecently) {
+      delay(2000)
+      copiedUrlRecently = false
     }
   }
 
   val codeFontSize =
     when {
-      exitCode.length <= 6 -> 44.sp
+      exitCode.length <= 6 -> 42.sp
       exitCode.length <= 8 -> 34.sp
       else -> 28.sp
     }
@@ -96,7 +111,7 @@ fun ScanResultScreen(
     contentWindowInsets = WindowInsets.safeDrawing,
     snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      SnipExamTopBar(title = "Hasil Pemindaian", onNavigateBack = onNavigateHome)
+      SnipExamTopBar(title = "Informasi Ujian", onNavigateBack = onNavigateHome)
     },
   ) { innerPadding ->
     Box(
@@ -104,25 +119,33 @@ fun ScanResultScreen(
         Modifier.fillMaxSize()
           .padding(innerPadding)
           .verticalScroll(rememberScrollState()),
-      contentAlignment = Alignment.Center,
+      contentAlignment = Alignment.TopCenter,
     ) {
       Column(
         modifier =
           Modifier.fillMaxWidth()
-            .widthIn(max = 520.dp)
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .widthIn(max = 560.dp)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Surface(
           shape = RoundedCornerShape(14.dp),
           color = SuccessGreenContainer,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Box(
+          Row(
             modifier = Modifier.padding(12.dp),
-            contentAlignment = Alignment.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
           ) {
+            Icon(
+              imageVector = Icons.Filled.CheckCircle,
+              contentDescription = null,
+              tint = SuccessGreen,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
               text = statusLabel.ifBlank { "QR SnipExam Valid" },
               style = MaterialTheme.typography.titleMedium,
@@ -133,16 +156,140 @@ fun ScanResultScreen(
           }
         }
 
-        // Strict Exit-Code-Only Display Card (NO URL, NO full payload)
+        // Identitas Ujian: Mata Pelajaran & Kelas
+        if (subject.isNotBlank() || className.isNotBlank()) {
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = PureWhite,
+            border = BorderStroke(1.dp, SoftGrayBorder),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(18.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.Book, contentDescription = null, tint = RoyalBlue)
+                Text(
+                  text = "Identitas Ujian",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              HorizontalDivider(color = SoftGrayBorder)
+              if (subject.isNotBlank()) {
+                Column {
+                  Text(
+                    text = "Mata Pelajaran",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  Text(
+                    text = subject,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("scanned_subject_text"),
+                  )
+                }
+              }
+              if (className.isNotBlank()) {
+                Column {
+                  Text(
+                    text = "Kelas",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  Text(
+                    text = className,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RoyalBlue,
+                    modifier = Modifier.testTag("scanned_class_text"),
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Link Ujian (Hanya baca + Salin Link, TIDAK pernah otomatis dibuka)
+        if (!examUrl.isNullOrBlank()) {
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = PureWhite,
+            border = BorderStroke(1.dp, SoftGrayBorder),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(18.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.Link, contentDescription = null, tint = RoyalBlue)
+                Text(
+                  text = "Link Ujian (Mode Darurat)",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SoftGraySurface,
+                border = BorderStroke(1.dp, SoftGrayBorder),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text(
+                  text = examUrl,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.padding(12.dp).testTag("scanned_url_text"),
+                )
+              }
+
+              OutlinedButton(
+                onClick = {
+                  clipboardManager.setText(AnnotatedString(examUrl))
+                  copiedUrlRecently = true
+                  scope.launch { snackbarHostState.showSnackbar("Link ujian disalin ke clipboard") }
+                },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.5.dp, if (copiedUrlRecently) SuccessGreen else RoyalBlue),
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("copy_exam_url_button"),
+              ) {
+                Icon(
+                  imageVector = if (copiedUrlRecently) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                  contentDescription = null,
+                  tint = if (copiedUrlRecently) SuccessGreen else RoyalBlue,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = if (copiedUrlRecently) "Link Tersalin" else "Salin Link",
+                  color = if (copiedUrlRecently) SuccessGreen else RoyalBlue,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+          }
+        }
+
+        // Kode Keluar Ujian + Tombol Salin Kode
         Surface(
-          shape = RoundedCornerShape(24.dp),
+          shape = RoundedCornerShape(22.dp),
           color = PureWhite,
           border = BorderStroke(2.dp, RoyalBlue.copy(alpha = 0.25f)),
           tonalElevation = 2.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
             Surface(
@@ -159,7 +306,7 @@ fun ScanResultScreen(
               )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Surface(
               shape = RoundedCornerShape(16.dp),
@@ -179,45 +326,39 @@ fun ScanResultScreen(
                 textAlign = TextAlign.Center,
                 modifier =
                   Modifier.fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 22.dp)
+                    .padding(horizontal = 14.dp, vertical = 20.dp)
                     .testTag("scanned_exit_code_text"),
               )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Icon(
-              imageVector = Icons.Filled.CheckCircle,
-              contentDescription = null,
-              tint = SuccessGreen,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-        }
+            Spacer(modifier = Modifier.height(16.dp))
 
-        Button(
-          onClick = {
-            clipboardManager.setText(AnnotatedString(exitCode))
-            copiedRecently = true
-            scope.launch { snackbarHostState.showSnackbar("Kode keluar disalin ke clipboard") }
-          },
-          shape = RoundedCornerShape(16.dp),
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = if (copiedRecently) SuccessGreen else RoyalBlue,
-              contentColor = PureWhite,
-            ),
-          modifier = Modifier.fillMaxWidth().height(58.dp).testTag("copy_exit_code_button"),
-        ) {
-          Icon(
-            imageVector = if (copiedRecently) Icons.Filled.Check else Icons.Filled.ContentCopy,
-            contentDescription = null,
-          )
-          Spacer(modifier = Modifier.width(10.dp))
-          Text(
-            text = if (copiedRecently) "Kode Tersalin" else "Salin Kode",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-          )
+            Button(
+              onClick = {
+                clipboardManager.setText(AnnotatedString(exitCode))
+                copiedCodeRecently = true
+                scope.launch { snackbarHostState.showSnackbar("Kode keluar disalin ke clipboard") }
+              },
+              shape = RoundedCornerShape(16.dp),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = if (copiedCodeRecently) SuccessGreen else RoyalBlue,
+                  contentColor = PureWhite,
+                ),
+              modifier = Modifier.fillMaxWidth().height(56.dp).testTag("copy_exit_code_button"),
+            ) {
+              Icon(
+                imageVector = if (copiedCodeRecently) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                contentDescription = null,
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = if (copiedCodeRecently) "Kode Tersalin" else "Salin Kode",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
         }
 
         OutlinedButton(
@@ -254,7 +395,7 @@ fun ScanResultScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
               text =
-                "Link ujian disembunyikan dan kode keluar hasil pemindaian tidak disimpan ke riwayat.",
+                "Informasi ujian diambil dari pencocokan SHA-256 lokal terenkripsi Android Keystore dan tidak membuka tautan secara otomatis.",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,

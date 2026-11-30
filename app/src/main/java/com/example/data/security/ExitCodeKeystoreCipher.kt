@@ -3,19 +3,28 @@ package com.example.data.security
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class ProtectedExitCode(
+data class ProtectedLocalData(
   val ivBase64: String,
   val ciphertextBase64: String,
 )
 
+data class DecryptedLocalExamRecord(
+  val subject: String,
+  val className: String,
+  val examUrl: String,
+  val exitCode: String,
+)
+
 /**
- * Protects locally cached exit codes using an Android Keystore AES-256-GCM key.
+ * Protects local exam info (subject, class, exam URL, exit code) using an Android Keystore
+ * AES-256-GCM key. Never stores URLs or exit codes in plain text.
  */
 object ExitCodeKeystoreCipher {
 
@@ -45,13 +54,13 @@ object ExitCodeKeystoreCipher {
     return keyGen.generateKey()
   }
 
-  fun encrypt(exitCode: String): ProtectedExitCode {
+  fun encrypt(plaintext: String): ProtectedLocalData {
     val secretKey = getOrCreateKey()
     val cipher = Cipher.getInstance(AES_GCM_NO_PADDING)
     cipher.init(Cipher.ENCRYPT_MODE, secretKey)
     val iv = cipher.iv
-    val encrypted = cipher.doFinal(exitCode.toByteArray(Charsets.UTF_8))
-    return ProtectedExitCode(
+    val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+    return ProtectedLocalData(
       ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP),
       ciphertextBase64 = Base64.encodeToString(encrypted, Base64.NO_WRAP),
     )
@@ -69,6 +78,46 @@ object ExitCodeKeystoreCipher {
       String(plainBytes, Charsets.UTF_8)
     } catch (_: Exception) {
       null
+    }
+  }
+
+  fun encryptExamRecord(record: DecryptedLocalExamRecord): ProtectedLocalData {
+    val json =
+      JSONObject()
+        .put("v", 2)
+        .put("subject", record.subject)
+        .put("className", record.className)
+        .put("examUrl", record.examUrl)
+        .put("exitCode", record.exitCode)
+        .toString()
+    return encrypt(json)
+  }
+
+  fun decryptExamRecord(ivBase64: String, ciphertextBase64: String): DecryptedLocalExamRecord? {
+    val plain = decrypt(ivBase64, ciphertextBase64) ?: return null
+    if (plain.isBlank()) return null
+    return if (plain.trimStart().startsWith("{")) {
+      try {
+        val obj = JSONObject(plain)
+        val exitCode = obj.optString("exitCode", "")
+        if (exitCode.isBlank()) return null
+        DecryptedLocalExamRecord(
+          subject = obj.optString("subject", ""),
+          className = obj.optString("className", ""),
+          examUrl = obj.optString("examUrl", ""),
+          exitCode = exitCode,
+        )
+      } catch (_: Exception) {
+        null
+      }
+    } else {
+      // Legacy SNX1 exit-code-only record
+      DecryptedLocalExamRecord(
+        subject = "",
+        className = "",
+        examUrl = "",
+        exitCode = plain,
+      )
     }
   }
 }
