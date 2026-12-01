@@ -1,10 +1,17 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -24,10 +32,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,7 +53,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
@@ -56,12 +69,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import com.example.data.local.QrHistoryEntity
 import com.example.ui.components.SnipExamTopBar
 import com.example.ui.components.launchQrImageShareSheet
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
+import com.example.ui.theme.RoyalBlueContainer
 import com.example.ui.theme.SoftGrayBorder
 import com.example.ui.theme.SoftGraySurface
 import com.example.ui.theme.SuccessGreen
@@ -72,12 +87,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(
   state: HistoryUiState,
   onNavigateBack: () -> Unit,
   onOpenPreview: (QrHistoryEntity) -> Unit,
   onClosePreview: () -> Unit,
+  onDownloadItem: (QrHistoryEntity) -> Unit,
   onShareItem: (QrHistoryEntity) -> Unit,
   onRequestDeleteItem: (QrHistoryEntity) -> Unit,
   onDismissDeleteItem: () -> Unit,
@@ -90,6 +107,36 @@ fun HistoryScreen(
 ) {
   val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
+  var pendingDownloadAfterPermission by remember { mutableStateOf<QrHistoryEntity?>(null) }
+
+  val legacyWritePermissionLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+      val target = pendingDownloadAfterPermission
+      pendingDownloadAfterPermission = null
+      if (granted && target != null) {
+        onDownloadItem(target)
+      }
+    }
+
+  fun triggerDownload(entity: QrHistoryEntity) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      val granted =
+        ContextCompat.checkSelfPermission(
+          context,
+          Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+      if (granted) {
+        onDownloadItem(entity)
+      } else {
+        pendingDownloadAfterPermission = entity
+        legacyWritePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+      }
+    } else {
+      onDownloadItem(entity)
+    }
+  }
 
   LaunchedEffect(state.shareUriEvent) {
     state.shareUriEvent?.let { uri ->
@@ -111,19 +158,21 @@ fun HistoryScreen(
       title = { Text("Hapus Catatan Riwayat?") },
       text = {
         Text(
-          "Catatan '${target.fileName}' akan dihapus dari riwayat aplikasi. File gambar di galeri (jika sudah disimpan) tidak akan ikut terhapus."
+          "Catatan '${target.fileName}' dan arsip QR di aplikasi akan dihapus. File gambar yang sudah diunduh ke galeri HP tidak ikut terhapus."
         )
       },
       confirmButton = {
         TextButton(
           onClick = onConfirmDeleteItem,
-          modifier = Modifier.testTag("confirm_delete_history_item"),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_delete_history_item"),
         ) {
           Text("Hapus", color = ErrorRed, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
-        TextButton(onClick = onDismissDeleteItem) { Text("Batal") }
+        TextButton(onClick = onDismissDeleteItem, modifier = Modifier.heightIn(min = 48.dp)) {
+          Text("Batal")
+        }
       },
     )
   }
@@ -134,27 +183,30 @@ fun HistoryScreen(
       title = { Text("Hapus Semua Riwayat?") },
       text = {
         Text(
-          "Seluruh catatan pembuatan QR di aplikasi ini akan dihapus. File QR yang sudah disimpan ke galeri HP tidak ikut terhapus."
+          "Seluruh daftar dan arsip QR di aplikasi ini akan dihapus. File QR yang sudah diunduh ke galeri HP tidak ikut terhapus."
         )
       },
       confirmButton = {
         TextButton(
           onClick = onConfirmClearAll,
-          modifier = Modifier.testTag("confirm_clear_all_history"),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_clear_all_history"),
         ) {
           Text("Hapus Semua", color = ErrorRed, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
-        TextButton(onClick = onDismissClearAll) { Text("Batal") }
+        TextButton(onClick = onDismissClearAll, modifier = Modifier.heightIn(min = 48.dp)) {
+          Text("Batal")
+        }
       },
     )
   }
 
   state.previewBitmap?.let { previewBmp ->
+    val previewEntity = state.previewEntity
     Dialog(onDismissRequest = onClosePreview) {
       Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = PureWhite,
         modifier = Modifier.fillMaxWidth(),
       ) {
@@ -163,27 +215,98 @@ fun HistoryScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Text(
-            text = state.previewTitle ?: "Gambar QR Tersimpan",
+            text = state.previewTitle ?: "Gambar QR SnipExam",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
           )
+          if (previewEntity != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = previewEntity.fileName,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
           Spacer(modifier = Modifier.height(14.dp))
-          Image(
-            bitmap = previewBmp.asImageBitmap(),
-            contentDescription = "Pratinjau QR tersimpan",
-            contentScale = ContentScale.Fit,
-            filterQuality = FilterQuality.None,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-          )
-          Spacer(modifier = Modifier.height(16.dp))
-          Button(
-            onClick = onClosePreview,
-            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = PureWhite,
+            border = BorderStroke(1.dp, SoftGrayBorder),
+            modifier = Modifier.fillMaxWidth(),
           ) {
-            Text("Tutup")
+            Image(
+              bitmap = previewBmp.asImageBitmap(),
+              contentDescription = "Pratinjau QR tersimpan",
+              contentScale = ContentScale.Fit,
+              filterQuality = FilterQuality.None,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 200.dp, max = 340.dp)
+                  .padding(8.dp),
+            )
+          }
+          if (previewEntity != null) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Button(
+                onClick = { triggerDownload(previewEntity) },
+                enabled = !state.isBusy,
+                shape = RoundedCornerShape(12.dp),
+                colors =
+                  ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) {
+                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Unduh",
+                  maxLines = 1,
+                  softWrap = false,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              OutlinedButton(
+                onClick = { onShareItem(previewEntity) },
+                enabled = !state.isBusy,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.5.dp, RoyalBlue),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) {
+                Icon(
+                  Icons.Filled.Share,
+                  contentDescription = null,
+                  tint = RoyalBlue,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Bagikan",
+                  color = RoyalBlue,
+                  maxLines = 1,
+                  softWrap = false,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          TextButton(
+            onClick = onClosePreview,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+          ) {
+            Text("Tutup", fontWeight = FontWeight.SemiBold)
           }
         }
       }
@@ -247,11 +370,12 @@ fun HistoryScreen(
             text = "Belum Ada Riwayat QR",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
           )
           Spacer(modifier = Modifier.height(8.dp))
           Text(
             text =
-              "Riwayat hanya mencatat mata pelajaran, kelas, waktu, nama file, platform ujian, dan lokasi gambar tanpa menyimpan link ujian atau kode keluar.",
+              "QR yang Anda buat akan muncul di sini lengkap dengan gambar QR-nya agar bisa diperbesar, diunduh ke galeri, atau dibagikan ulang—tanpa menampilkan link ujian atau kode keluar.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -260,7 +384,7 @@ fun HistoryScreen(
       } else {
         LazyColumn(
           modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
-          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           item {
@@ -272,8 +396,8 @@ fun HistoryScreen(
             ) {
               Text(
                 text =
-                  "Demi privasi, URL ujian dan kode keluar tidak disimpan di riwayat. QR yang sudah disimpan ke galeri dapat dibuka atau dibagikan kembali dari sini.",
-                style = MaterialTheme.typography.labelSmall,
+                  "Ketuk gambar QR untuk memperbesar, atau gunakan tombol Unduh dan Bagikan. URL ujian dan kode keluar tetap dirahasiakan.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(12.dp),
               )
@@ -283,7 +407,9 @@ fun HistoryScreen(
           items(items = state.items, key = { it.entity.id }) { item ->
             HistoryEntryCard(
               item = item,
+              isBusy = state.isBusy,
               onOpenPreview = { onOpenPreview(item.entity) },
+              onDownload = { triggerDownload(item.entity) },
               onShare = { onShareItem(item.entity) },
               onDelete = { onRequestDeleteItem(item.entity) },
             )
@@ -294,10 +420,13 @@ fun HistoryScreen(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryEntryCard(
   item: HistoryItemUi,
+  isBusy: Boolean,
   onOpenPreview: () -> Unit,
+  onDownload: () -> Unit,
   onShare: () -> Unit,
   onDelete: () -> Unit,
 ) {
@@ -322,16 +451,21 @@ private fun HistoryEntryCard(
       ) {
         Surface(
           shape = RoundedCornerShape(8.dp),
-          color = MaterialTheme.colorScheme.primaryContainer,
+          color = RoyalBlueContainer,
+          modifier = Modifier.weight(1f, fill = false),
         ) {
           Text(
             text = entity.platformLabel,
             style = MaterialTheme.typography.labelSmall,
             color = RoyalBlue,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           )
         }
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         IconButton(
           onClick = onDelete,
@@ -345,112 +479,235 @@ private fun HistoryEntryCard(
         }
       }
 
-      if (entity.subject.isNotBlank() || entity.className.isNotBlank()) {
-        val headerLine =
-          listOf(entity.subject, entity.className).filter { it.isNotBlank() }.joinToString(" • ")
-        Text(
-          text = headerLine,
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-      }
-
-      Text(
-        text = entity.fileName,
-        style =
-          if (entity.subject.isNotBlank()) MaterialTheme.typography.bodyMedium
-          else MaterialTheme.typography.titleMedium,
-        fontWeight = if (entity.subject.isNotBlank()) FontWeight.Medium else FontWeight.Bold,
-        color =
-          if (entity.subject.isNotBlank()) MaterialTheme.colorScheme.onSurfaceVariant
-          else MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Spacer(modifier = Modifier.height(4.dp))
-      Text(
-        text = formattedTime,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Spacer(modifier = Modifier.height(8.dp))
+      Spacer(modifier = Modifier.height(6.dp))
 
       Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.Top,
       ) {
-        Surface(
-          shape = RoundedCornerShape(8.dp),
-          color =
-            if (item.isFileAvailable) SuccessGreenContainer else SoftGraySurface,
+        // Left: Crisp QR Code Thumbnail + Zoom cue
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier.width(96.dp),
         ) {
-          Text(
-            text =
-              when {
-                item.isFileAvailable -> "Tersimpan di Galeri"
-                entity.imageUri != null -> "File galeri tidak ditemukan"
-                else -> entity.saveStatus
-              },
-            style = MaterialTheme.typography.labelSmall,
-            color =
-              if (item.isFileAvailable) SuccessGreen
-              else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-          )
+          val thumb = item.thumbnailBitmap
+          if (thumb != null && item.canViewOrExport) {
+            Surface(
+              onClick = onOpenPreview,
+              shape = RoundedCornerShape(12.dp),
+              color = PureWhite,
+              border = BorderStroke(1.dp, SoftGrayBorder),
+              modifier = Modifier.size(96.dp).testTag("history_qr_thumb_${entity.id}"),
+            ) {
+              Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                  bitmap = thumb.asImageBitmap(),
+                  contentDescription = "QR ${entity.subject.ifBlank { entity.fileName }}",
+                  contentScale = ContentScale.Fit,
+                  filterQuality = FilterQuality.None,
+                  modifier = Modifier.fillMaxSize().padding(4.dp),
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.ZoomIn,
+                contentDescription = null,
+                tint = RoyalBlue,
+                modifier = Modifier.size(14.dp),
+              )
+              Text(
+                text = "Perbesar",
+                style = MaterialTheme.typography.labelSmall,
+                color = RoyalBlue,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          } else {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = SoftGraySurface,
+              border = BorderStroke(1.dp, SoftGrayBorder),
+              modifier = Modifier.size(96.dp),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Filled.QrCode2,
+                  contentDescription = "Gambar QR tidak tersedia",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(40.dp),
+                )
+              }
+            }
+          }
         }
 
-        Surface(
-          shape = RoundedCornerShape(8.dp),
-          color = SoftGraySurface,
-        ) {
+        // Right: Safe Exam Metadata
+        Column(modifier = Modifier.weight(1f)) {
+          if (entity.subject.isNotBlank() || entity.className.isNotBlank()) {
+            val headerLine =
+              listOf(entity.subject, entity.className).filter { it.isNotBlank() }.joinToString(" • ")
+            Text(
+              text = headerLine,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+          }
+
           Text(
-            text = "${entity.resolutionPx} px" + if (entity.usedLogo) " • Logo" else "",
-            style = MaterialTheme.typography.labelSmall,
+            text = entity.fileName,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
           )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = formattedTime,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color =
+                when {
+                  item.isFileAvailable -> SuccessGreenContainer
+                  item.isArchiveAvailable -> RoyalBlueContainer
+                  else -> SoftGraySurface
+                },
+            ) {
+              Text(
+                text =
+                  when {
+                    item.isFileAvailable -> "Tersimpan di Galeri"
+                    item.isArchiveAvailable -> "Siap Diunduh"
+                    entity.imageUri != null -> "File galeri dipindahkan"
+                    else -> entity.saveStatus
+                  },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color =
+                  when {
+                    item.isFileAvailable -> SuccessGreen
+                    item.isArchiveAvailable -> RoyalBlue
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = SoftGraySurface,
+            ) {
+              Text(
+                text = "${entity.resolutionPx} px" + if (entity.usedLogo) " • Logo" else "",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
         }
       }
 
-      if (item.isFileAvailable) {
-        Spacer(modifier = Modifier.height(12.dp))
+      if (item.canViewOrExport) {
+        Spacer(modifier = Modifier.height(14.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          OutlinedButton(
-            onClick = onOpenPreview,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f).height(48.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Visibility,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Lihat Gambar")
+          if (item.isFileAvailable) {
+            OutlinedButton(
+              onClick = onDownload,
+              enabled = !isBusy,
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.5.dp, RoyalBlue),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("download_history_${entity.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Download,
+                contentDescription = null,
+                tint = RoyalBlue,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "Unduh Ulang",
+                color = RoyalBlue,
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          } else {
+            Button(
+              onClick = onDownload,
+              enabled = !isBusy,
+              shape = RoundedCornerShape(12.dp),
+              colors =
+                ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("download_history_${entity.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Download,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "Unduh",
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           }
+
           OutlinedButton(
             onClick = onShare,
+            enabled = !isBusy,
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f).height(48.dp),
+            border = BorderStroke(1.5.dp, RoyalBlue),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("share_history_${entity.id}"),
           ) {
             Icon(
               imageVector = Icons.Filled.Share,
               contentDescription = null,
+              tint = RoyalBlue,
               modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Bagikan")
+            Text(
+              text = "Bagikan",
+              color = RoyalBlue,
+              maxLines = 1,
+              softWrap = false,
+              fontWeight = FontWeight.Bold,
+            )
           }
         }
-      } else if (entity.imageUri != null) {
-        Spacer(modifier = Modifier.height(8.dp))
+      } else {
+        Spacer(modifier = Modifier.height(10.dp))
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -462,8 +719,8 @@ private fun HistoryEntryCard(
             modifier = Modifier.size(16.dp),
           )
           Text(
-            text = "Gambar telah dipindahkan atau dihapus dari galeri.",
-            style = MaterialTheme.typography.labelSmall,
+            text = "Gambar QR dari riwayat lama ini tidak ditemukan.",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }

@@ -9,6 +9,7 @@ data class QrHistoryEntity(
   val platformLabel: String,
   val saveStatus: String,
   val imageUri: String?,
+  val localArchivePath: String? = null,
   val resolutionPx: Int,
   val usedLogo: Boolean,
 )

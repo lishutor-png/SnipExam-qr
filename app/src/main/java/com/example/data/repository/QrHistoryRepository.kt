@@ -21,7 +21,19 @@ class QrHistoryRepository(private val database: AppDatabase) {
     imageUri: String?,
     resolutionPx: Int,
     usedLogo: Boolean,
-  ) = database.updateHistoryEntry(id, fileName, saveStatus, imageUri, resolutionPx, usedLogo)
+    localArchivePath: String? = null,
+    updateArchivePath: Boolean = false,
+  ) =
+    database.updateHistoryEntry(
+      id = id,
+      fileName = fileName,
+      saveStatus = saveStatus,
+      imageUri = imageUri,
+      resolutionPx = resolutionPx,
+      usedLogo = usedLogo,
+      localArchivePath = localArchivePath,
+      updateArchivePath = updateArchivePath,
+    )
 
   suspend fun deleteById(id: Long) = database.deleteById(id)
 

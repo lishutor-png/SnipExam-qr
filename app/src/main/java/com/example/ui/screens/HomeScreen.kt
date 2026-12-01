@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -308,7 +309,7 @@ fun HomeScreen(
 
           CompactUtilityCard(
             title = "Riwayat QR",
-            subtitle = "Daftar QR dibuat",
+            subtitle = "Lihat, unduh & bagikan QR",
             icon = Icons.Filled.History,
             badgeText = "$historyCount tercatat",
             badgeHighlighted = historyCount > 0,
@@ -402,9 +403,12 @@ private fun CompactUtilityCard(
           }
         }
 
+        Spacer(modifier = Modifier.width(8.dp))
+
         Surface(
           shape = RoundedCornerShape(8.dp),
           color = if (badgeHighlighted) GoldContainer else SoftGraySurface,
+          modifier = Modifier.weight(1f, fill = false),
         ) {
           Text(
             text = badgeText,
@@ -412,6 +416,8 @@ private fun CompactUtilityCard(
             color =
               if (badgeHighlighted) OnGoldContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           )
         }
@@ -425,15 +431,15 @@ private fun CompactUtilityCard(
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
           text = subtitle,
-          style = MaterialTheme.typography.bodyMedium,
+          style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
       }

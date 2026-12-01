@@ -20,12 +20,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -226,11 +230,12 @@ fun ScanQrScreen(
                 onClick = onRetryScan,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("retry_scan_button"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("retry_scan_button"),
               ) {
                 Icon(Icons.Filled.Refresh, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Coba Pindai Lagi", fontWeight = FontWeight.Bold)
+                Text("Coba Pindai Lagi", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
               }
             }
           }
@@ -295,28 +300,31 @@ private fun CameraPermissionPrompt(
           onClick = onRequestPermission,
           shape = RoundedCornerShape(14.dp),
           colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-          modifier = Modifier.fillMaxWidth().height(54.dp).testTag("grant_camera_button"),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("grant_camera_button"),
         ) {
-          Text("Izinkan Kamera", fontWeight = FontWeight.Bold)
+          Text("Izinkan Kamera", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
         Spacer(modifier = Modifier.height(10.dp))
         OutlinedButton(
           onClick = onPickFromGallery,
           shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("scan_gallery_fallback_button"),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("scan_gallery_fallback_button"),
         ) {
           Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Pilih Gambar QR dari Galeri")
+          Text("Pilih Gambar QR dari Galeri", textAlign = TextAlign.Center)
         }
         if (permissionRequestedOnce) {
           Spacer(modifier = Modifier.height(8.dp))
           OutlinedButton(
             onClick = onOpenSettings,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_settings_button"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_settings_button"),
           ) {
-            Text("Buka Pengaturan Aplikasi")
+            Text("Buka Pengaturan Aplikasi", textAlign = TextAlign.Center)
           }
         }
       }
@@ -324,6 +332,7 @@ private fun CameraPermissionPrompt(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CameraQrScannerContent(
   isPaused: Boolean,
@@ -451,19 +460,20 @@ private fun CameraQrScannerContent(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Button(
           onClick = onToggleTorch,
           shape = RoundedCornerShape(24.dp),
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = if (torchEnabled) GoldAccent else Color.Black.copy(alpha = 0.72f),
+              containerColor = if (torchEnabled) GoldAccent else Color.Black.copy(alpha = 0.78f),
               contentColor = if (torchEnabled) Color(0xFF0F172A) else PureWhite,
             ),
-          modifier = Modifier.height(48.dp).testTag("toggle_torch_button"),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_torch_button"),
         ) {
           Icon(
             imageVector =
@@ -474,6 +484,8 @@ private fun CameraQrScannerContent(
           Spacer(modifier = Modifier.width(6.dp))
           Text(
             text = if (torchEnabled) "Matikan Flash" else "Flash",
+            maxLines = 1,
+            softWrap = false,
             fontWeight = FontWeight.SemiBold,
           )
         }
@@ -486,7 +498,8 @@ private fun CameraQrScannerContent(
               containerColor = RoyalBlue,
               contentColor = PureWhite,
             ),
-          modifier = Modifier.height(48.dp).testTag("scan_from_gallery_button"),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("scan_from_gallery_button"),
         ) {
           Icon(
             imageVector = Icons.Filled.PhotoLibrary,
@@ -494,7 +507,12 @@ private fun CameraQrScannerContent(
             modifier = Modifier.size(20.dp),
           )
           Spacer(modifier = Modifier.width(6.dp))
-          Text(text = "Dari Galeri", fontWeight = FontWeight.SemiBold)
+          Text(
+            text = "Dari Galeri",
+            maxLines = 1,
+            softWrap = false,
+            fontWeight = FontWeight.SemiBold,
+          )
         }
       }
 

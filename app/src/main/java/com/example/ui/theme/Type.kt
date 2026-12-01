@@ -57,12 +57,26 @@ val Typography =
         fontSize = 14.sp,
         lineHeight = 20.sp,
       ),
+    bodySmall =
+      TextStyle(
+        fontFamily = PlusJakartaSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+      ),
     labelLarge =
       TextStyle(
         fontFamily = PlusJakartaSansFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
+      ),
+    labelMedium =
+      TextStyle(
+        fontFamily = PlusJakartaSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
       ),
     labelSmall =
       TextStyle(

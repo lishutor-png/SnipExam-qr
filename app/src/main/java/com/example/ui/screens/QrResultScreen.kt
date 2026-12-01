@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -61,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.ui.components.SnipExamTopBar
@@ -181,7 +184,7 @@ fun QrResultScreen(
                   } else {
                     "QR berhasil dibuat & terverifikasi"
                   },
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 color = SuccessGreen,
                 fontWeight = FontWeight.Bold,
               )
@@ -224,9 +227,10 @@ fun QrResultScreen(
                 Button(
                   onClick = { onToggleLogo(false) },
                   colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-                  modifier = Modifier.testTag("fallback_no_logo_button"),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("fallback_no_logo_button"),
                 ) {
-                  Text("Gunakan Versi Tanpa Logo")
+                  Text("Gunakan Versi Tanpa Logo", fontWeight = FontWeight.SemiBold)
                 }
               }
             }
@@ -325,7 +329,8 @@ fun QrResultScreen(
             enabled = state.isVerified && !state.isBusy,
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite),
-            modifier = Modifier.weight(1.25f).height(54.dp).testTag("save_gallery_button"),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("save_gallery_button"),
           ) {
             if (state.isBusy) {
               CircularProgressIndicator(
@@ -334,13 +339,21 @@ fun QrResultScreen(
                 modifier = Modifier.size(18.dp),
               )
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Memproses...")
+              Text(
+                text = "Memproses...",
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+              )
             } else {
               Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-              Spacer(modifier = Modifier.width(8.dp))
+              Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = if (state.savedToGallery) "Simpan Ulang" else "Simpan ke Galeri",
+                text = if (state.savedToGallery) "Simpan Ulang" else "Simpan QR",
                 style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.Bold,
               )
             }
@@ -351,7 +364,8 @@ fun QrResultScreen(
             enabled = state.isVerified && !state.isBusy,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.5.dp, RoyalBlue),
-            modifier = Modifier.weight(1f).height(54.dp).testTag("share_qr_button"),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("share_qr_button"),
           ) {
             Icon(Icons.Filled.Share, contentDescription = null, tint = RoyalBlue, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -359,6 +373,9 @@ fun QrResultScreen(
               text = "Bagikan QR",
               style = MaterialTheme.typography.labelLarge,
               color = RoyalBlue,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
               fontWeight = FontWeight.Bold,
             )
           }
@@ -456,13 +473,15 @@ fun QrResultScreen(
 
         TextButton(
           onClick = onCreateNewQr,
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("create_new_qr_button"),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("create_new_qr_button"),
         ) {
           Icon(Icons.Filled.AddCircleOutline, contentDescription = null)
           Spacer(modifier = Modifier.width(8.dp))
           Text(
             text = "Buat QR Baru",
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
           )
         }
       }

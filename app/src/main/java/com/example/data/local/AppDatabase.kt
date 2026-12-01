@@ -36,6 +36,7 @@ class AppDatabase private constructor(context: Context) :
         $COL_PLATFORM_LABEL TEXT NOT NULL,
         $COL_SAVE_STATUS TEXT NOT NULL,
         $COL_IMAGE_URI TEXT,
+        $COL_LOCAL_ARCHIVE_PATH TEXT,
         $COL_RESOLUTION_PX INTEGER NOT NULL,
         $COL_USED_LOGO INTEGER NOT NULL
       )
@@ -68,6 +69,9 @@ class AppDatabase private constructor(context: Context) :
       db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN $COL_SUBJECT TEXT NOT NULL DEFAULT ''")
       db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN $COL_CLASS_NAME TEXT NOT NULL DEFAULT ''")
     }
+    if (oldVersion < 4) {
+      db.execSQL("ALTER TABLE $TABLE_HISTORY ADD COLUMN $COL_LOCAL_ARCHIVE_PATH TEXT")
+    }
   }
 
   override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -97,6 +101,7 @@ class AppDatabase private constructor(context: Context) :
           put(COL_PLATFORM_LABEL, item.platformLabel)
           put(COL_SAVE_STATUS, item.saveStatus)
           put(COL_IMAGE_URI, item.imageUri)
+          put(COL_LOCAL_ARCHIVE_PATH, item.localArchivePath)
           put(COL_RESOLUTION_PX, item.resolutionPx)
           put(COL_USED_LOGO, if (item.usedLogo) 1 else 0)
         }
@@ -112,6 +117,8 @@ class AppDatabase private constructor(context: Context) :
     imageUri: String?,
     resolutionPx: Int,
     usedLogo: Boolean,
+    localArchivePath: String? = null,
+    updateArchivePath: Boolean = false,
   ) {
     withContext(Dispatchers.IO) {
       val values =
@@ -121,6 +128,9 @@ class AppDatabase private constructor(context: Context) :
           put(COL_IMAGE_URI, imageUri)
           put(COL_RESOLUTION_PX, resolutionPx)
           put(COL_USED_LOGO, if (usedLogo) 1 else 0)
+          if (updateArchivePath) {
+            put(COL_LOCAL_ARCHIVE_PATH, localArchivePath)
+          }
         }
       writableDatabase.update(TABLE_HISTORY, values, "$COL_ID = ?", arrayOf(id.toString()))
       historyFlow.value = queryAllSync()
@@ -208,6 +218,7 @@ class AppDatabase private constructor(context: Context) :
       val idxPlatform = c.getColumnIndexOrThrow(COL_PLATFORM_LABEL)
       val idxStatus = c.getColumnIndexOrThrow(COL_SAVE_STATUS)
       val idxUri = c.getColumnIndexOrThrow(COL_IMAGE_URI)
+      val idxArchivePath = c.getColumnIndexOrThrow(COL_LOCAL_ARCHIVE_PATH)
       val idxRes = c.getColumnIndexOrThrow(COL_RESOLUTION_PX)
       val idxLogo = c.getColumnIndexOrThrow(COL_USED_LOGO)
 
@@ -222,6 +233,8 @@ class AppDatabase private constructor(context: Context) :
             platformLabel = c.getString(idxPlatform),
             saveStatus = c.getString(idxStatus),
             imageUri = if (c.isNull(idxUri)) null else c.getString(idxUri),
+            localArchivePath =
+              if (c.isNull(idxArchivePath)) null else c.getString(idxArchivePath),
             resolutionPx = c.getInt(idxRes),
             usedLogo = c.getInt(idxLogo) != 0,
           )
@@ -233,7 +246,7 @@ class AppDatabase private constructor(context: Context) :
 
   companion object {
     private const val DATABASE_NAME = "snipexam_qr_history.db"
-    private const val DATABASE_VERSION = 3
+    private const val DATABASE_VERSION = 4
     private const val TABLE_HISTORY = "qr_history"
     private const val TABLE_SNX_LOOKUP = "snx_scan_records"
 
@@ -245,6 +258,7 @@ class AppDatabase private constructor(context: Context) :
     private const val COL_PLATFORM_LABEL = "platform_label"
     private const val COL_SAVE_STATUS = "save_status"
     private const val COL_IMAGE_URI = "image_uri"
+    private const val COL_LOCAL_ARCHIVE_PATH = "local_archive_path"
     private const val COL_RESOLUTION_PX = "resolution_px"
     private const val COL_USED_LOGO = "used_logo"
 

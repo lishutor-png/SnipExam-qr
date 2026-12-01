@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -106,13 +108,13 @@ fun ManageLogoScreen(
       confirmButton = {
         TextButton(
           onClick = onConfirmDeleteLogo,
-          modifier = Modifier.testTag("confirm_delete_logo_button"),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_delete_logo_button"),
         ) {
           Text("Hapus", color = ErrorRed, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
-        TextButton(onClick = onDismissDeleteDialog) {
+        TextButton(onClick = onDismissDeleteDialog, modifier = Modifier.heightIn(min = 48.dp)) {
           Text("Batal")
         }
       },
@@ -186,7 +188,8 @@ fun ManageLogoScreen(
                   enabled = !state.isBusy,
                   shape = RoundedCornerShape(14.dp),
                   colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-                  modifier = Modifier.fillMaxWidth().height(54.dp).testTag("save_logo_button"),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("save_logo_button"),
                 ) {
                   if (state.isBusy) {
                     CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(20.dp))
@@ -200,7 +203,8 @@ fun ManageLogoScreen(
                 OutlinedButton(
                   onClick = onCancelPendingLogo,
                   shape = RoundedCornerShape(14.dp),
-                  modifier = Modifier.fillMaxWidth().height(50.dp).testTag("cancel_logo_preview_button"),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("cancel_logo_preview_button"),
                 ) {
                   Icon(Icons.Filled.Close, contentDescription = null)
                   Spacer(modifier = Modifier.width(8.dp))
@@ -270,7 +274,8 @@ fun ManageLogoScreen(
                   enabled = !state.isBusy,
                   shape = RoundedCornerShape(14.dp),
                   colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-                  modifier = Modifier.fillMaxWidth().height(54.dp).testTag("replace_logo_button"),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("replace_logo_button"),
                 ) {
                   Icon(Icons.Filled.SwapHoriz, contentDescription = null)
                   Spacer(modifier = Modifier.width(8.dp))
@@ -283,7 +288,8 @@ fun ManageLogoScreen(
                   shape = RoundedCornerShape(14.dp),
                   border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.5f)),
                   colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
-                  modifier = Modifier.fillMaxWidth().height(52.dp).testTag("delete_logo_button"),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("delete_logo_button"),
                 ) {
                   Icon(Icons.Filled.DeleteOutline, contentDescription = null)
                   Spacer(modifier = Modifier.width(8.dp))
@@ -340,7 +346,8 @@ fun ManageLogoScreen(
                   enabled = !state.isBusy,
                   shape = RoundedCornerShape(16.dp),
                   colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
-                  modifier = Modifier.fillMaxWidth().height(56.dp).testTag("add_logo_button"),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("add_logo_button"),
                 ) {
                   if (state.isBusy) {
                     CircularProgressIndicator(color = PureWhite, modifier = Modifier.size(20.dp))

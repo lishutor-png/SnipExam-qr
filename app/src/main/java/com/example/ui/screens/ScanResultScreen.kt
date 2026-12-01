@@ -5,12 +5,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -101,9 +103,10 @@ fun ScanResultScreen(
 
   val codeFontSize =
     when {
-      exitCode.length <= 6 -> 42.sp
-      exitCode.length <= 8 -> 34.sp
-      else -> 28.sp
+      exitCode.length <= 6 -> 40.sp
+      exitCode.length <= 8 -> 32.sp
+      exitCode.length <= 10 -> 26.sp
+      else -> 21.sp
     }
 
   Scaffold(
@@ -262,7 +265,8 @@ fun ScanResultScreen(
                 },
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.5.dp, if (copiedUrlRecently) SuccessGreen else RoyalBlue),
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("copy_exam_url_button"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("copy_exam_url_button"),
               ) {
                 Icon(
                   imageVector = if (copiedUrlRecently) Icons.Filled.Check else Icons.Filled.ContentCopy,
@@ -319,10 +323,10 @@ fun ScanResultScreen(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = codeFontSize,
-                lineHeight = codeFontSize * 1.2f,
+                lineHeight = codeFontSize * 1.25f,
                 letterSpacing = if (exitCode.length <= 6) 4.sp else 2.sp,
                 color = RoyalBlue,
-                maxLines = 1,
+                maxLines = 2,
                 textAlign = TextAlign.Center,
                 modifier =
                   Modifier.fillMaxWidth()
@@ -345,7 +349,8 @@ fun ScanResultScreen(
                   containerColor = if (copiedCodeRecently) SuccessGreen else RoyalBlue,
                   contentColor = PureWhite,
                 ),
-              modifier = Modifier.fillMaxWidth().height(56.dp).testTag("copy_exit_code_button"),
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("copy_exit_code_button"),
             ) {
               Icon(
                 imageVector = if (copiedCodeRecently) Icons.Filled.Check else Icons.Filled.ContentCopy,
@@ -365,7 +370,8 @@ fun ScanResultScreen(
           onClick = onScanAnother,
           shape = RoundedCornerShape(16.dp),
           border = BorderStroke(1.5.dp, RoyalBlue),
-          modifier = Modifier.fillMaxWidth().height(54.dp).testTag("scan_another_qr_button"),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("scan_another_qr_button"),
         ) {
           Icon(Icons.Filled.QrCodeScanner, contentDescription = null, tint = RoyalBlue)
           Spacer(modifier = Modifier.width(10.dp))

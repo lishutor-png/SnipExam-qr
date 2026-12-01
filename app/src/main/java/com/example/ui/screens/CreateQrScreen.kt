@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.repository.SavedLogoInfo
@@ -171,7 +174,8 @@ fun CreateQrScreen(
                   containerColor = RoyalBlue,
                   contentColor = PureWhite,
                 ),
-              modifier = Modifier.fillMaxWidth().height(56.dp).testTag("generate_qr_button"),
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("generate_qr_button"),
             ) {
               if (state.isGenerating) {
                 CircularProgressIndicator(
@@ -180,7 +184,11 @@ fun CreateQrScreen(
                   modifier = Modifier.size(22.dp),
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("MEMBUAT & MEMVERIFIKASI...")
+                Text(
+                  text = "MEMBUAT & MEMVERIFIKASI...",
+                  textAlign = TextAlign.Center,
+                  fontWeight = FontWeight.Bold,
+                )
               } else {
                 Icon(imageVector = Icons.Filled.QrCode2, contentDescription = null)
                 Spacer(modifier = Modifier.width(10.dp))
@@ -190,6 +198,7 @@ fun CreateQrScreen(
                     else "GENERATE QR CODE",
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
+                  textAlign = TextAlign.Center,
                 )
               }
             }
@@ -425,6 +434,7 @@ fun CreateQrScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
@@ -439,6 +449,8 @@ fun CreateQrScreen(
                   fontWeight = FontWeight.Bold,
                 )
               }
+
+              Spacer(modifier = Modifier.width(8.dp))
 
               if (urlValidation is UrlValidationResult.Valid) {
                 Surface(
@@ -471,7 +483,8 @@ fun CreateQrScreen(
                       onUrlChanged(pasted.trim())
                     }
                   },
-                  modifier = Modifier.testTag("paste_url_button"),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("paste_url_button"),
                 ) {
                   Icon(
                     imageVector = Icons.Filled.ContentPaste,
@@ -479,7 +492,7 @@ fun CreateQrScreen(
                     modifier = Modifier.size(16.dp),
                   )
                   Spacer(modifier = Modifier.width(4.dp))
-                  Text("Tempel")
+                  Text("Tempel", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
                 }
               }
             }
@@ -538,6 +551,7 @@ fun CreateQrScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
@@ -552,6 +566,8 @@ fun CreateQrScreen(
                   fontWeight = FontWeight.Bold,
                 )
               }
+
+              Spacer(modifier = Modifier.width(8.dp))
 
               Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -632,27 +648,40 @@ fun CreateQrScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            FlowRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              listOf(4, 6, 8).forEach { preset ->
+                FilterChip(
+                  selected = state.minExitCodeLength == preset,
+                  onClick = { onMinExitCodeLengthChanged(preset) },
+                  label = { Text("Min $preset digit") },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                      selectedLabelColor = RoyalBlue,
+                    ),
+                  modifier = Modifier.testTag("min_length_chip_$preset"),
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(4, 6, 8).forEach { preset ->
-                  FilterChip(
-                    selected = state.minExitCodeLength == preset,
-                    onClick = { onMinExitCodeLengthChanged(preset) },
-                    label = { Text("Min $preset") },
-                    colors =
-                      FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = RoyalBlue,
-                      ),
-                    modifier = Modifier.testTag("min_length_chip_$preset"),
-                  )
-                }
-              }
-
+              Text(
+                text = "Atur minimal digit",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+              )
               Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                   onClick = {
@@ -669,6 +698,7 @@ fun CreateQrScreen(
                   text = "${state.minExitCodeLength}",
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 6.dp),
                 )
                 IconButton(
                   onClick = {
@@ -749,9 +779,10 @@ fun CreateQrScreen(
             } else {
               OutlinedButton(
                 onClick = onOpenManageLogo,
-                modifier = Modifier.testTag("shortcut_manage_logo"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("shortcut_manage_logo"),
               ) {
-                Text("Tambah")
+                Text("Tambah", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
               }
             }
           }
